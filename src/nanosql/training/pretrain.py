@@ -1,0 +1,328 @@
+"""Config-driven language-model pretraining loop (CLI: scripts/train.py).
+
+Writes to artifacts/runs/<run_name>/:
+    config.json             resolved config + device + commit hash
+    log.jsonl               one JSON line per log/eval event (for plots)
+    checkpoints/{best,last}.pt
+    samples/<step>.txt      generated SQL at each SQL eval
+"""
+
+import json
+import math
+import os
+import random
+import runpy
+import subprocess
+import time
+from contextlib import nullcontext
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from nanosql.model.gpt import GPT, GPTConfig
+from nanosql.paths import ROOT, RUNS_DIR, artifact
+from nanosql.tokenizer.bpe import BPETokenizer
+
+
+@dataclass
+class TrainConfig:
+    run_name: str = "run"
+    seed: int = 1337
+    device: str = "auto"
+    # paths are relative to artifacts/ (see nanosql/paths.py)
+    train_path: str = "data/sql_corpus/train.txt"
+    val_path: str = "data/sql_corpus/val.txt"
+    doc_format: str = "lines"  # "lines": one doc per line, eot between; "text": one stream
+    tokenizer_path: str = "tokenizers/sql_2048.json"
+    batch_size: int = 64
+    grad_accum: int = 1
+    lr: float = 6e-4
+    min_lr: float = 6e-5
+    weight_decay: float = 0.1
+    betas: tuple = (0.9, 0.95)
+    warmup_steps: int = 200
+    max_steps: int = 5000
+    grad_clip: float = 1.0
+    eval_interval: int = 250
+    eval_iters: int = 50
+    sql_eval_interval: int = 500
+    sql_eval_samples: int = 100
+    log_interval: int = 25
+    wandb: bool = False
+
+
+# ---------------------------------------------------------------------------
+# config
+# ---------------------------------------------------------------------------
+def load_config(path: str, overrides: list[str] = ()) -> tuple[TrainConfig, GPTConfig]:
+    """Config files are plain Python: every top-level name is a TrainConfig or GPTConfig field.
+    run_name defaults to the config path, e.g. configs/pretrain/gpt2_sql.py -> pretrain/gpt2_sql."""
+    raw = {k: v for k, v in runpy.run_path(path).items() if not k.startswith("_")}
+    raw.setdefault("run_name", str(Path(path).resolve().relative_to(ROOT / "configs").with_suffix("")))
+    for o in overrides:  # --key=value
+        k, v = o.lstrip("-").split("=", 1)
+        try:
+            raw[k] = eval(v, {}, {})  # numbers, tuples, True/False
+        except Exception:
+            raw[k] = v
+    tnames = {f.name for f in fields(TrainConfig)}
+    mnames = {f.name for f in fields(GPTConfig)}
+    unknown = set(raw) - tnames - mnames
+    if unknown:
+        raise SystemExit(f"unknown config keys: {sorted(unknown)}")
+    tcfg = TrainConfig(**{k: v for k, v in raw.items() if k in tnames})
+    mcfg = GPTConfig(**{k: v for k, v in raw.items() if k in mnames})
+    return tcfg, mcfg
+
+
+def pick_device(name: str) -> str:
+    if name != "auto":
+        return name
+    if torch.cuda.is_available():
+        return "cuda"
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
+def seed_everything(seed: int):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+
+def git_commit() -> str:
+    if os.environ.get("NANOSQL_COMMIT"):  # set by kaggle/run.py (no .git on Kaggle)
+        return os.environ["NANOSQL_COMMIT"]
+    try:
+        sha = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, stderr=subprocess.DEVNULL)
+        dirty = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT).strip()
+        return sha.decode().strip() + ("-dirty" if dirty else "")
+    except Exception:
+        return "no-commit"
+
+
+# ---------------------------------------------------------------------------
+# data: tokenize once, cache as uint16 .bin, sample random windows
+# ---------------------------------------------------------------------------
+def tokenize_file(path: Path, tok: BPETokenizer, doc_format: str, tok_path: Path) -> np.ndarray:
+    cache = path.with_name(f"{path.stem}.{tok_path.stem}.bin")
+    if cache.exists() and cache.stat().st_mtime > max(path.stat().st_mtime, tok_path.stat().st_mtime):
+        return np.memmap(cache, dtype=np.uint16, mode="r")
+    print(f"tokenizing {path} -> {cache.name}")
+    t0 = time.time()
+    ids: list[int] = []
+    if doc_format == "lines":
+        for line in path.read_text().splitlines():
+            if line.strip():
+                ids.append(tok.eot_id)  # every query starts after an eot: matches how we sample
+                ids.extend(tok.encode(line))
+        ids.append(tok.eot_id)
+    else:
+        ids = tok.encode(path.read_text())
+    assert tok.vocab_size < 2**16
+    arr = np.array(ids, dtype=np.uint16)
+    arr.tofile(cache)
+    print(f"  {len(arr):,} tokens in {time.time() - t0:.0f}s")
+    return arr
+
+
+class Batcher:
+    def __init__(self, data: np.ndarray, block_size: int, batch_size: int, device: str):
+        assert len(data) > block_size + 1, "dataset shorter than block_size"
+        self.data, self.T, self.B, self.device = data, block_size, batch_size, device
+
+    def get(self):
+        ix = torch.randint(len(self.data) - self.T - 1, (self.B,))
+        x = torch.stack([torch.from_numpy(self.data[i : i + self.T].astype(np.int64)) for i in ix])
+        y = torch.stack([torch.from_numpy(self.data[i + 1 : i + 1 + self.T].astype(np.int64)) for i in ix])
+        if self.device == "cuda":
+            return x.pin_memory().to(self.device, non_blocking=True), y.pin_memory().to(self.device, non_blocking=True)
+        return x.to(self.device), y.to(self.device)
+
+
+# ---------------------------------------------------------------------------
+# optimisation
+# ---------------------------------------------------------------------------
+def lr_at(step: int, c: TrainConfig) -> float:
+    """Linear warmup, then cosine decay to min_lr (Phase 3 will study this properly)."""
+    if step < c.warmup_steps:
+        return c.lr * (step + 1) / c.warmup_steps
+    if step >= c.max_steps:
+        return c.min_lr
+    progress = (step - c.warmup_steps) / max(1, c.max_steps - c.warmup_steps)
+    return c.min_lr + 0.5 * (1 + math.cos(math.pi * progress)) * (c.lr - c.min_lr)
+
+
+def make_optimizer(model: torch.nn.Module, c: TrainConfig, device: str):
+    # weight decay on matrices only; not on biases, LayerNorm gains (or anything 1-D)
+    params = [p for p in model.parameters() if p.requires_grad]
+    decay = [p for p in params if p.dim() >= 2]
+    no_decay = [p for p in params if p.dim() < 2]
+    groups = [{"params": decay, "weight_decay": c.weight_decay}, {"params": no_decay, "weight_decay": 0.0}]
+    return torch.optim.AdamW(groups, lr=c.lr, betas=tuple(c.betas), fused=device == "cuda")
+
+
+@torch.no_grad()
+def estimate_loss(model, batchers: dict, iters: int, ctx) -> dict:
+    model.eval()
+    out = {}
+    for split, b in batchers.items():
+        losses = torch.zeros(iters)
+        for k in range(iters):
+            x, y = b.get()
+            with ctx:
+                _, loss = model(x, y)
+            losses[k] = loss.item()
+        out[split] = losses.mean().item()
+    model.train()
+    return out
+
+
+# ---------------------------------------------------------------------------
+# checkpoints
+# ---------------------------------------------------------------------------
+def save_checkpoint(path: Path, model, opt, mcfg, tcfg, step, best_val):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save({"model": model.state_dict(), "optimizer": opt.state_dict(), "model_cfg": asdict(mcfg),
+                "train_cfg": asdict(tcfg), "step": step, "best_val": best_val, "commit": git_commit()}, path)
+
+
+def load_checkpoint(path, device: str = "auto"):
+    """-> (model, tokenizer, model_cfg, device). Used by eval/."""
+    device = pick_device(device)
+    ck = torch.load(path, map_location=device, weights_only=False)
+    mcfg = GPTConfig(**ck["model_cfg"])
+    model = GPT(mcfg).to(device)
+    model.load_state_dict(ck["model"])
+    model.eval()
+    tok = BPETokenizer.load(artifact(ck["train_cfg"]["tokenizer_path"]))
+    return model, tok, mcfg, device
+
+
+# ---------------------------------------------------------------------------
+# main loop
+# ---------------------------------------------------------------------------
+def train(tcfg: TrainConfig, mcfg: GPTConfig):
+    seed_everything(tcfg.seed)
+    device = pick_device(tcfg.device)
+    tok_path = artifact(tcfg.tokenizer_path)
+    tok = BPETokenizer.load(tok_path)
+    mcfg.vocab_size = tok.vocab_size
+
+    train_data = tokenize_file(artifact(tcfg.train_path), tok, tcfg.doc_format, tok_path)
+    val_data = tokenize_file(artifact(tcfg.val_path), tok, tcfg.doc_format, tok_path)
+    batchers = {
+        "train": Batcher(train_data, mcfg.block_size, tcfg.batch_size, device),
+        "val": Batcher(val_data, mcfg.block_size, tcfg.batch_size, device),
+    }
+
+    model = GPT(mcfg).to(device)
+    opt = make_optimizer(model, tcfg, device)
+
+    # mixed precision: bf16 on Ampere+, fp16 + GradScaler on T4 (no fast bf16), fp32 on mps/cpu
+    if device == "cuda":
+        # T4 (compute 7.5) reports bf16 as "supported" but only emulates it (slow): use native bf16 only on Ampere+
+        dtype = torch.bfloat16 if torch.cuda.get_device_capability()[0] >= 8 else torch.float16
+        ctx = torch.autocast("cuda", dtype=dtype)
+    else:
+        dtype, ctx = torch.float32, nullcontext()
+    scaler = torch.amp.GradScaler("cuda", enabled=dtype == torch.float16)
+
+    exp_dir = RUNS_DIR / tcfg.run_name
+    ck_dir = exp_dir / "checkpoints"
+    (exp_dir / "samples").mkdir(parents=True, exist_ok=True)
+    meta = {"train": asdict(tcfg), "model": asdict(mcfg), "device": device, "dtype": str(dtype),
+            "commit": git_commit(), "n_params": model.num_params(),
+            "train_tokens": int(len(train_data)), "val_tokens": int(len(val_data))}
+    (exp_dir / "config.json").write_text(json.dumps(meta, indent=2))
+    log_f = open(exp_dir / "log.jsonl", "w")
+
+    def log(rec):
+        log_f.write(json.dumps(rec) + "\n")
+        log_f.flush()
+
+    wb = None
+    if tcfg.wandb:
+        import wandb
+        wb = wandb.init(project="nanoSQL", name=tcfg.run_name, config=meta)
+
+    sql_eval = None
+    if tcfg.sql_eval_interval and tcfg.sql_eval_samples:
+        from nanosql.evaluation.sql_validity import connect_readonly, evaluate, load_train_set, sample_queries
+        con, train_set = connect_readonly(), load_train_set(artifact(tcfg.train_path))
+
+        def sql_eval(step):
+            samples = sample_queries(model, tok, tcfg.sql_eval_samples, device, max_new_tokens=min(128, mcfg.block_size - 1))
+            model.train()
+            m = evaluate(samples, con, train_set)
+            (exp_dir / "samples" / f"{step:06d}.txt").write_text("\n".join(samples) + "\n")
+            return m
+
+    tokens_per_step = tcfg.batch_size * tcfg.grad_accum * mcfg.block_size
+    print(f"device {device} ({dtype}) | {model.num_params() / 1e6:.2f}M params | "
+          f"{len(train_data) / 1e6:.2f}M train tokens | {tokens_per_step:,} tokens/step | "
+          f"~{tcfg.max_steps * tokens_per_step / len(train_data):.1f} epochs")
+
+    best_val = float("inf")
+    model.train()
+    t0 = time.time()
+    for step in range(tcfg.max_steps + 1):
+        last = step == tcfg.max_steps
+
+        if step % tcfg.eval_interval == 0 or last:
+            losses = estimate_loss(model, batchers, tcfg.eval_iters, ctx)
+            rec = {"step": step, "train_loss": losses["train"], "val_loss": losses["val"]}
+            print(f"step {step:5d} | eval train {losses['train']:.4f} val {losses['val']:.4f}")
+            if losses["val"] < best_val:
+                best_val = losses["val"]
+                if step > 0:
+                    save_checkpoint(ck_dir / "best.pt", model, opt, mcfg, tcfg, step, best_val)
+            log(rec)
+            if wb:
+                wb.log(rec, step=step)
+
+        if sql_eval and (step % tcfg.sql_eval_interval == 0 or last):
+            m = sql_eval(step)
+            rec = {"step": step, "valid_sql": m["valid_rate"], "nonempty": m["nonempty_rate"],
+                   "unique": m["unique_rate"], "memorized": m["memorized_rate"], "novel_valid": m["novel_valid_rate"],
+                   **{f"level{k}": v for k, v in m["levels"].items()}}
+            print(f"step {step:5d} | valid SQL {100 * m['valid_rate']:.0f}% | novel+valid {100 * m['novel_valid_rate']:.0f}% "
+                  f"| unique {100 * m['unique_rate']:.0f}%")
+            log(rec)
+            if wb:
+                wb.log(rec, step=step)
+
+        if last:
+            break
+
+        lr = lr_at(step, tcfg)
+        for g in opt.param_groups:
+            g["lr"] = lr
+        for _ in range(tcfg.grad_accum):
+            x, y = batchers["train"].get()
+            with ctx:
+                _, loss = model(x, y)
+            scaler.scale(loss / tcfg.grad_accum).backward()
+        scaler.unscale_(opt)
+        gnorm = torch.nn.utils.clip_grad_norm_(model.parameters(), tcfg.grad_clip)
+        scaler.step(opt)
+        scaler.update()
+        opt.zero_grad(set_to_none=True)
+
+        if step % tcfg.log_interval == 0:
+            dt = time.time() - t0
+            t0 = time.time()
+            tps = tokens_per_step * (tcfg.log_interval if step else 1) / dt
+            rec = {"step": step, "loss": loss.item(), "lr": lr, "grad_norm": gnorm.item(), "tok_per_s": tps}
+            print(f"step {step:5d} | loss {loss.item():.4f} | lr {lr:.2e} | gnorm {gnorm.item():.2f} | {tps:,.0f} tok/s")
+            log(rec)
+            if wb:
+                wb.log(rec, step=step)
+
+    save_checkpoint(ck_dir / "last.pt", model, opt, mcfg, tcfg, tcfg.max_steps, best_val)
+    log_f.close()
+    print(f"done. best val loss {best_val:.4f} | run dir {exp_dir}")
+    return best_val

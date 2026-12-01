@@ -1,0 +1,17 @@
+# secrets
+.env
+.kaggle/
+
+# generated: rebuild with scripts/ (see README)
+artifacts/
+
+# local reading material (public PDFs)
+papers/
+
+# env / caches
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.DS_Store
+wandb/
