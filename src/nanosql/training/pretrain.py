@@ -3,7 +3,7 @@
 Writes to artifacts/runs/<run_name>/:
     config.json             resolved config + device + commit hash
     log.jsonl               one JSON line per log/eval event (for plots)
-    checkpoints/{best,last}.pt
+    checkpoints/{best,last}.pt + step_NNNNNN.pt for each of checkpoint_steps (weights only)
     samples/<step>.txt      generated SQL at each SQL eval
 """
 
@@ -34,7 +34,9 @@ class TrainConfig:
     # paths are relative to artifacts/ (see nanosql/paths.py)
     train_path: str = "data/sql_corpus/train.txt"
     val_path: str = "data/sql_corpus/val.txt"
-    doc_format: str = "lines"  # "lines": one doc per line, eot between; "text": one stream
+    # "lines": one query per line, eot between | "docs": documents separated by a blank line, eot between
+    # (a document may hold several newline-separated queries) | "text": one stream
+    doc_format: str = "lines"
     tokenizer_path: str = "tokenizers/sql_2048.json"
     batch_size: int = 64
     grad_accum: int = 1
@@ -50,6 +52,7 @@ class TrainConfig:
     sql_eval_interval: int = 500
     sql_eval_samples: int = 100
     log_interval: int = 25
+    checkpoint_steps: tuple = ()  # extra snapshots, e.g. (500,): "what did the model know at step 500?"
     wandb: bool = False
 
 
@@ -114,11 +117,13 @@ def tokenize_file(path: Path, tok: BPETokenizer, doc_format: str, tok_path: Path
     print(f"tokenizing {path} -> {cache.name}")
     t0 = time.time()
     ids: list[int] = []
-    if doc_format == "lines":
-        for line in path.read_text().splitlines():
-            if line.strip():
-                ids.append(tok.eot_id)  # every query starts after an eot: matches how we sample
-                ids.extend(tok.encode(line))
+    if doc_format in ("lines", "docs"):
+        text = path.read_text()
+        docs = text.splitlines() if doc_format == "lines" else text.split("\n\n")
+        for doc in docs:
+            if doc.strip():
+                ids.append(tok.eot_id)  # every document starts after an eot: matches how we sample
+                ids.extend(tok.encode(doc.strip()))
         ids.append(tok.eot_id)
     else:
         ids = tok.encode(path.read_text())
@@ -185,8 +190,9 @@ def estimate_loss(model, batchers: dict, iters: int, ctx) -> dict:
 # checkpoints
 # ---------------------------------------------------------------------------
 def save_checkpoint(path: Path, model, opt, mcfg, tcfg, step, best_val):
+    """opt=None saves weights only (snapshots: 3x smaller, enough for eval)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"model": model.state_dict(), "optimizer": opt.state_dict(), "model_cfg": asdict(mcfg),
+    torch.save({"model": model.state_dict(), "optimizer": opt.state_dict() if opt else None, "model_cfg": asdict(mcfg),
                 "train_cfg": asdict(tcfg), "step": step, "best_val": best_val, "commit": git_commit()}, path)
 
 
@@ -284,11 +290,15 @@ def train(tcfg: TrainConfig, mcfg: GPTConfig):
             if wb:
                 wb.log(rec, step=step)
 
+        if step in tcfg.checkpoint_steps:
+            save_checkpoint(ck_dir / f"step_{step:06d}.pt", model, None, mcfg, tcfg, step, best_val)
+
         if sql_eval and (step % tcfg.sql_eval_interval == 0 or last):
             m = sql_eval(step)
             rec = {"step": step, "valid_sql": m["valid_rate"], "nonempty": m["nonempty_rate"],
                    "unique": m["unique_rate"], "memorized": m["memorized_rate"], "novel_valid": m["novel_valid_rate"],
-                   **{f"level{k}": v for k, v in m["levels"].items()}}
+                   **{f"level{k}": v for k, v in m["levels"].items()},
+                   **{f"invalid_level{k}": v for k, v in m["invalid_levels"].items()}}
             print(f"step {step:5d} | valid SQL {100 * m['valid_rate']:.0f}% | novel+valid {100 * m['novel_valid_rate']:.0f}% "
                   f"| unique {100 * m['unique_rate']:.0f}%")
             log(rec)

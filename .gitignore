@@ -1,15 +1,15 @@
 # secrets
 .env
-.kaggle/
+.kaggle
 
 # generated: rebuild with scripts/ (see README)
 artifacts/
 
 # local reading material (public PDFs)
-papers/
+papers
 
 # env / caches
-.venv/
+.venv
 __pycache__/
 *.egg-info/
 .pytest_cache/

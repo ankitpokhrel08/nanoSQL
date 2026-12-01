@@ -77,12 +77,17 @@ def evaluate(samples: list[str], con: sqlite3.Connection, train_set: set[str] | 
     nonempty = sum(1 for ok, rows, _ in results if ok and rows > 0)
     errors = Counter(err.split(":")[0] + ":" + err.split(":")[1][:40] for ok, _, err in results if not ok and err and ":" in err)
     levels = Counter(classify_level(s) for s in valid)
+    invalid = Counter(classify_level(s) for s, (ok, _, _) in zip(samples, results) if not ok)
     out = {
         "n": n,
         "valid_rate": len(valid) / n if n else 0.0,
         "nonempty_rate": nonempty / len(valid) if valid else 0.0,
         "unique_rate": len(set(samples)) / n if n else 0.0,
         "levels": {lvl: levels.get(lvl, 0) / max(len(valid), 1) for lvl in (1, 2, 3, 4)},
+        # error rate *within* each level: invalid L4 samples / all L4 samples (level read from the text)
+        "invalid_levels": {lvl: invalid.get(lvl, 0) / max(levels.get(lvl, 0) + invalid.get(lvl, 0), 1)
+                           for lvl in (1, 2, 3, 4)},
+        "level_counts": {lvl: levels.get(lvl, 0) + invalid.get(lvl, 0) for lvl in (1, 2, 3, 4)},
         "top_errors": errors.most_common(5),
     }
     if train_set is not None:
@@ -104,6 +109,8 @@ def format_report(m: dict) -> str:
             f"novel + valid    {100 * m['novel_valid_rate']:.1f}%",
         ]
     lines.append("levels (valid)   " + "  ".join(f"L{k}: {100 * v:.0f}%" for k, v in m["levels"].items()))
+    lines.append("invalid by level " + "  ".join(
+        f"L{k}: {100 * v:.1f}% of {m['level_counts'][k]}" for k, v in m["invalid_levels"].items()))
     if m["top_errors"]:
         lines.append("top errors:")
         lines += [f"  {c:4d}  {e}" for e, c in m["top_errors"]]
@@ -128,7 +135,8 @@ def sample_queries(model, tok, n: int, device, max_new_tokens: int = 128, temper
         for row in gen[:, 1:].tolist():
             if eot in row:
                 row = row[: row.index(eot)]
-            out.append(tok.decode(row).strip())
+            # a model trained on multi-query documents may continue past the first query: keep the first one
+            out.append(tok.decode(row).strip().split("\n")[0].strip())
     return out
 
 

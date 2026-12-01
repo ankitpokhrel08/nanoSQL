@@ -8,41 +8,9 @@ import json
 from collections import Counter
 from pathlib import Path
 
-import matplotlib.pyplot as plt
-
 from nanosql.evaluation.sql_validity import classify_level
-from nanosql.paths import CORPUS_DIR
-
-SURFACE, INK, INK2, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
-BLUE, ORANGE = "#2a78d6", "#eb6834"  # categorical slots 1-2 (validated: CVD-safe on this surface)
-
-
-def style(ax, title):
-    ax.set_facecolor(SURFACE)
-    ax.set_title(title, loc="left", fontsize=11, color=INK, fontweight="bold", pad=10)
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
-    for s in ("left", "bottom"):
-        ax.spines[s].set_color(GRID)
-    ax.tick_params(colors=INK2, labelsize=9, length=0)
-    ax.grid(axis="y", color=GRID, linewidth=0.8)
-    ax.set_axisbelow(True)
-
-
-def label_end(ax, x, y, text, color):
-    ax.annotate(text, (x, y), xytext=(6, 0), textcoords="offset points", va="center", fontsize=9, color=INK2)
-    ax.plot([x], [y], "o", color=color, markersize=5, markeredgecolor=SURFACE, markeredgewidth=1.5)
-
-
-def bars(ax, groups, series, colors, names):
-    w = 0.38
-    for j, (vals, c, name) in enumerate(zip(series, colors, names)):
-        xs = [i + (j - (len(series) - 1) / 2) * (w + 0.02) for i in range(len(groups))]
-        ax.bar(xs, vals, w, color=c, label=name, edgecolor=SURFACE, linewidth=2)
-        for x, v in zip(xs, vals):
-            ax.text(x, v + 1, f"{v:.0f}", ha="center", va="bottom", fontsize=8, color=INK2)
-    ax.set_xticks(range(len(groups)), groups)
-
+from nanosql.paths import ARTIFACTS, CORPUS_DIR
+from nanosql.viz import BLUE, GRID, INK2, ORANGE, AQUA, SURFACE, bars, label_end, save, setup, style
 
 def main():
     ap = argparse.ArgumentParser()
@@ -54,8 +22,7 @@ def main():
     batch = [r for r in recs if "loss" in r and "lr" in r]
     sql = [r for r in recs if "valid_sql" in r]
 
-    plt.rcParams["font.family"] = "Helvetica Neue, Helvetica, Arial, sans-serif".split(", ")
-    fig, axes = plt.subplots(2, 2, figsize=(13, 8.5), facecolor=SURFACE)
+    fig, axes = setup(2, 2)
     (a, b), (c, d) = axes
 
     # A: loss
@@ -89,18 +56,26 @@ def main():
     ins.set_xlim(400, last["step"] * 1.18)
 
     # B: validity over training
-    style(b, "Generated SQL quality during training (100 samples / point)")
+    n_pt = json.loads((run / "config.json").read_text())["train"]["sql_eval_samples"]
+    style(b, f"Generated SQL quality during training ({n_pt} samples / point)")
     xs = [r["step"] for r in sql]
     b.plot(xs, [100 * r["valid_sql"] for r in sql], color=BLUE, linewidth=2, marker="o", markersize=5,
            markeredgecolor=SURFACE, label="valid (executes on shop.db)")
     b.plot(xs, [100 * r["novel_valid"] for r in sql], color=ORANGE, linewidth=2, marker="o", markersize=5,
            markeredgecolor=SURFACE, label="valid and not in train set")
+    b.plot(xs, [100 * r["memorized"] for r in sql], color=AQUA, linewidth=2, marker="o", markersize=5,
+           markeredgecolor=SURFACE, label="verbatim copy of a train query")
+    base = ARTIFACTS / "experiments" / "copy_baseline" / "copy_baseline.json"  # scripts/copy_baseline.py
+    if base.exists():
+        g = 100 * json.loads(base.read_text())["in_train_rate"]
+        b.axhline(g, color=AQUA, linewidth=1, linestyle=(0, (4, 3)))
+        b.text(xs[-1], g + 1.5, f"generator's own copy rate {g:.1f}%", ha="right", fontsize=9, color=INK2)
     b.axhline(90, color=INK2, linewidth=1, linestyle=(0, (4, 3)))
     b.text(xs[-1], 91.5, "target 90%", ha="right", fontsize=9, color=INK2)
     b.set_ylim(-3, 105)
+    b.legend(frameon=False, fontsize=9, labelcolor=INK2, loc="center right")
     b.set_ylabel("% of samples", color=INK2, fontsize=9)
     b.set_xlabel("step", color=INK2, fontsize=9)
-    b.legend(frameon=False, fontsize=9, labelcolor=INK2, loc="lower right")
 
     # C: level mix, corpus vs generated
     style(c, "Difficulty mix: training corpus vs model samples")
@@ -114,22 +89,31 @@ def main():
     c.set_ylim(0, 50)
     c.legend(frameon=False, fontsize=9, labelcolor=INK2)
 
-    # D: held-out completion
-    style(d, "Held-out test: finish the first half of unseen val queries")
-    h = json.loads((run / "eval" / "heldout.json").read_text())
-    pl = h["per_level"]
-    bars(d, [f"L{i}\n(n={pl[str(i)]['n']})" for i in (1, 2, 3, 4)],
-         [[100 * pl[str(i)]["valid_rate"] for i in (1, 2, 3, 4)], [100 * pl[str(i)]["exact_rate"] for i in (1, 2, 3, 4)]],
-         [BLUE, ORANGE], ["completion executes", "completion == original query"])
-    d.set_ylim(0, 115)
-    d.set_ylabel("% of val queries", color=INK2, fontsize=9)
-    d.legend(frameon=False, fontsize=9, labelcolor=INK2, loc="upper left", ncol=2)
+    # D: held-out completion if that eval was run, else where the invalid samples are (by difficulty level)
+    if (run / "eval" / "heldout.json").exists():
+        style(d, "Held-out test: finish the first half of unseen val queries")
+        h = json.loads((run / "eval" / "heldout.json").read_text())
+        pl = h["per_level"]
+        bars(d, [f"L{i}\n(n={pl[str(i)]['n']})" for i in (1, 2, 3, 4)],
+             [[100 * pl[str(i)]["valid_rate"] for i in (1, 2, 3, 4)], [100 * pl[str(i)]["exact_rate"] for i in (1, 2, 3, 4)]],
+             [BLUE, ORANGE], ["completion executes", "completion == original query"])
+        d.set_ylim(0, 115)
+        d.set_ylabel("% of val queries", color=INK2, fontsize=9)
+        d.legend(frameon=False, fontsize=9, labelcolor=INK2, loc="upper left", ncol=2)
+    else:
+        m = json.loads((run / "eval" / "metrics.json").read_text())
+        style(d, f"Invalid samples by difficulty level ({m['n']} samples, final model)")
+        inv, cnt = m["invalid_levels"], m["level_counts"]
+        n_bad = [round(inv[str(i)] * cnt[str(i)]) for i in (1, 2, 3, 4)]
+        xs = range(4)
+        d.bar(xs, [100 * inv[str(i)] for i in (1, 2, 3, 4)], 0.5, color=ORANGE, edgecolor=SURFACE, linewidth=2)
+        for x, i, k in zip(xs, (1, 2, 3, 4), n_bad):
+            d.text(x, 100 * inv[str(i)] + 0.1, f"{k} of {cnt[str(i)]}", ha="center", va="bottom", fontsize=9, color=INK2)
+        d.set_xticks(xs, ["L1 single table", "L2 aggregate", "L3 join", "L4 multi-join / subquery"])
+        d.set_ylabel("% of that level's samples that fail", color=INK2, fontsize=9)
+        d.set_ylim(0, max(3, 100 * max(inv.values()) * 1.5))
 
-    fig.tight_layout(pad=2)
-    out = run / "plots"
-    out.mkdir(exist_ok=True)
-    fig.savefig(out / "training.png", dpi=150, facecolor=SURFACE)
-    print(f"wrote {out / 'training.png'}")
+    save(fig, run / "plots" / "training.png")
 
 
 if __name__ == "__main__":

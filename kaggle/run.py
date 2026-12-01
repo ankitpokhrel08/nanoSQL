@@ -96,8 +96,13 @@ def wait(ref: str, poll: int, max_queue: int | None = None) -> str:
     """Poll until the kernel finishes. Returns "requeue" if it sits in the queue longer than max_queue seconds."""
     last, queued_since = None, None
     while True:
-        out = kaggle("kernels", "status", ref, check=False).lower()
-        status = next((s for s in ("complete", "error", "cancel", "running", "queued") if s in out), out.strip())
+        out = kaggle("kernels", "status", ref, check=False)
+        m = re.search(r'has status "(?:KernelWorkerStatus\.)?(\w+)"', out)
+        if not m:  # transient API/network failure: the message may contain "error" but says nothing about the run
+            time.sleep(poll)
+            continue
+        status = m.group(1).lower()
+        status = next((s for s in ("complete", "error", "cancel", "running", "queued") if s in status), status)
         if status != last:
             print(f"[{time.strftime('%H:%M:%S')}] {status}", flush=True)
             last = status
