@@ -131,3 +131,46 @@ def sample_queries(model, tok, n: int, device, max_new_tokens: int = 128, temper
             out.append(tok.decode(row).strip())
     return out
 
+
+
+# ---------------------------------------------------------------------------
+# held-out completion: finish the first half of val queries (unseen skeletons)
+# ---------------------------------------------------------------------------
+def heldout_completion(model, tok, device, val_queries: list[str], con, prefix_frac: float = 0.5,
+                       temperature: float = 1.0, top_k: int | None = 50, batch_size: int = 50) -> dict:
+    """Give the model the first `prefix_frac` of each val query's tokens and let it write the rest.
+    Val queries have shapes never seen in training, so this tests generalisation, not recall.
+    Reports validity and exact-match per difficulty level."""
+    import torch
+
+    model.eval()
+    per_level = {lvl: {"n": 0, "valid": 0, "exact": 0} for lvl in (1, 2, 3, 4)}
+    examples = []
+    for b in range(0, len(val_queries), batch_size):
+        batch = val_queries[b : b + batch_size]
+        encoded = [tok.encode(q) for q in batch]
+        for q, ids in zip(batch, encoded):
+            k = max(1, int(len(ids) * prefix_frac))
+            prompt = [tok.eot_id] + ids[:k]
+            idx = torch.tensor([prompt], dtype=torch.long, device=device)
+            out = model.generate(idx, max_new_tokens=model.cfg.block_size - len(prompt), temperature=temperature,
+                                 top_k=top_k, stop_token=tok.eot_id)[0, 1:].tolist()
+            if tok.eot_id in out:
+                out = out[: out.index(tok.eot_id)]
+            pred = tok.decode(out).strip()
+            ok = execute(con, pred)[0]
+            lvl = classify_level(q)
+            per_level[lvl]["n"] += 1
+            per_level[lvl]["valid"] += ok
+            per_level[lvl]["exact"] += pred == q
+            if len(examples) < 20:
+                examples.append({"prefix": tok.decode(ids[:k]), "gold": q, "pred": pred, "valid": ok})
+    n = sum(v["n"] for v in per_level.values())
+    return {
+        "n": n,
+        "valid_rate": sum(v["valid"] for v in per_level.values()) / n,
+        "exact_rate": sum(v["exact"] for v in per_level.values()) / n,
+        "per_level": {k: {"n": v["n"], "valid_rate": v["valid"] / max(v["n"], 1),
+                          "exact_rate": v["exact"] / max(v["n"], 1)} for k, v in per_level.items()},
+        "examples": examples,
+    }

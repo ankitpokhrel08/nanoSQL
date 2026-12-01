@@ -3,7 +3,6 @@
     artifacts/
     ├── data/shop.db                 toy SQLite database
     ├── data/sql_corpus/             synthetic SQL train/val (+ tokenized .bin caches)
-    ├── data/raw/                    downloaded datasets
     ├── tokenizers/                  trained BPE tokenizers + reports
     └── runs/<run_name>/             config, log.jsonl, checkpoints, samples, eval
 

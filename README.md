@@ -4,6 +4,11 @@ A text-to-SQL language model built from scratch, one paper at a time. Every pape
 to the same model. The database acts as the referee: a query counts as correct when it runs and returns the
 right result.
 
+| milestone | tag | result |
+|---|---|---|
+| M1 GPT-2-style model from scratch | [`m1-gpt-from-scratch`](../../releases/tag/m1-gpt-from-scratch) | 98.6% valid SQL |
+| M2 modern architecture (pre-norm, RMSNorm, RoPE, SwiGLU, GQA, KV cache) | – | in progress |
+
 ## M1: GPT-2-style model from scratch → valid SQL
 
 Papers: Transformer (Vaswani 2017) · GPT-1 (Radford 2018) · GPT-2 (Radford 2019) · BPE (Sennrich 2015)
@@ -25,6 +30,8 @@ question as input. Its only job at this stage is to learn the language of SQL fo
 | non-empty result (of valid) | 90.5% |
 | level mix L1/L2/L3/L4 | 33 / 24 / 27 / 16% (corpus: 38 / 24 / 23 / 16%) |
 
+![M1 training](assets/m1-training.png)
+
 Training ran on one Kaggle T4 for about 58 min (5000 steps × 16k tokens):
 
 | step | 0 | 500 | 1000 | 2000 | 3000 | 4000 | 5000 |
@@ -37,6 +44,18 @@ Training ran on one Kaggle T4 for about 58 min (5000 steps × 16k tokens):
   query *skeletons* (the query with its literal values blanked out), so the low val loss means it learned
   query structure rather than memorising queries.
 - Initial loss is 7.65 ≈ ln(2048), as expected for uniform predictions at init.
+
+**Held-out completion.** The model gets the first half of 500 val queries (query shapes it never saw in training)
+and writes the rest:
+
+| | L1 | L2 | L3 | L4 | all |
+|---|---|---|---|---|---|
+| completion executes | 99.0% | 98.3% | 100% | 100% | **99.2%** |
+| completion == original | 0% | 0% | 0% | 1.4% | 0.2% |
+
+Exact match is ~0% because a prefix such as `SELECT name FROM customers WHERE` has many valid continuations. Exact
+match only becomes meaningful once a question pins the answer down. Spider and BIRD need that question → SQL
+setup, so they start at M4.
 
 **Errors (7/500):** 3 times the model used an alias it never joined, e.g.
 `FROM order_items oi JOIN customers c ON o.customer_id = c.id` (no `orders o`). That is a schema-linking error
@@ -98,6 +117,9 @@ python scripts/generate.py                                # interactive: type a 
 python scripts/generate.py --prompt "SELECT c.city" -n 5
 ```
 
+Or open `notebooks/gpt2_sql.ipynb` (`uv pip install -e ".[notebook]"`): completion, temperature, tokenization,
+next-token probabilities, curves.
+
 ## Reproduce
 
 ```bash
@@ -105,7 +127,8 @@ pytest                                                    # 32 tests: attention 
 python scripts/build_data.py                              # shop.db + 200k queries (deterministic)
 python scripts/train_tokenizer.py                         # BPE, vocab 2048
 python scripts/train.py configs/pretrain/gpt2_sql.py      # any field overridable: --max_steps=500
-python scripts/evaluate.py artifacts/runs/pretrain/gpt2_sql/checkpoints/best.pt --n 500
+python scripts/evaluate.py artifacts/runs/pretrain/gpt2_sql/checkpoints/best.pt --n 500   # + held-out completion
+python scripts/plot_run.py artifacts/runs/pretrain/gpt2_sql
 ```
 
 On a Kaggle GPU (token in `.kaggle/access_token`):
@@ -121,12 +144,10 @@ python kaggle/run.py --name gpt2-sql \
 ```
 src/nanosql/   tokenizer/ (BPE) · model/ (GPT) · data/ (DB, generator) · training/ · evaluation/
 configs/       one file per experiment
-scripts/       build_data · train_tokenizer · train · evaluate · generate
+scripts/       build_data · train_tokenizer · train · evaluate · generate · plot_run
+notebooks/     interactive exploration of a trained model
 kaggle/        run any pipeline on a Kaggle GPU
 tests/
 artifacts/     generated data, tokenizers, runs (gitignored)
 ```
 
-## Next
-
-M2: pre-norm vs post-norm, RMSNorm, RoPE, SwiGLU, GQA, KV cache, each as a flag with an ablation on this task.
