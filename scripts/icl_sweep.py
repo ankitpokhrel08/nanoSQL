@@ -8,6 +8,7 @@ Results: artifacts/experiments/icl/<label>.<sep>.json, chart: artifacts/experime
 
 import argparse
 import json
+from pathlib import Path
 
 import torch
 
@@ -35,8 +36,8 @@ def run(args):
             torch.manual_seed(args.seed)
             res = city_sweep(model, tok, device, con, cities, ks=args.ks, n=args.n, sep=sep)
             res["ckpt"] = path
-            OUT.mkdir(parents=True, exist_ok=True)
-            (OUT / f"{label}.{sep}.json").write_text(json.dumps(res, indent=2))
+            args.out.mkdir(parents=True, exist_ok=True)
+            (args.out / f"{label}.{sep}.json").write_text(json.dumps(res, indent=2))
             line = "  ".join(f"K={k}: {100 * v['pick_rate']:5.1f}%" for k, v in res["summary"].items())
             print(f"{label:14s} sep={sep:7s} picks context city  {line}")
 
@@ -82,6 +83,7 @@ def main():
     ap.add_argument("--n", type=int, default=200, help="samples per (K, city)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--plot", action="store_true")
+    ap.add_argument("--out", type=Path, default=OUT, help="where the <label>.<sep>.json results go")
     args = ap.parse_args()
     if args.ckpt:
         run(args)

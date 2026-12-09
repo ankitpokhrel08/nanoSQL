@@ -53,8 +53,11 @@ class TrainConfig:
     sql_eval_interval: int = 500
     sql_eval_samples: int = 100
     log_interval: int = 25
-    checkpoint_steps: tuple = ()
-    log_layer_grad_norms: bool = False  # per-block gradient norms in log.jsonl (Pre-LN vs Post-LN, E6)  # extra snapshots, e.g. (500,): "what did the model know at step 500?"
+    checkpoint_steps: tuple = ()  # extra snapshots, e.g. (500,): "what did the model know at step 500?"
+    log_layer_grad_norms: bool = False  # per-block gradient norms in log.jsonl (Pre-LN vs Post-LN, E6)
+    # start from a trained checkpoint instead of random init (path under artifacts/). If the checkpoint has more
+    # K/V heads than this config, its K/V projections are mean-pooled first (MHA -> GQA uptraining, E5)
+    init_from: str = ""
     wandb: bool = False
 
 
@@ -198,6 +201,17 @@ def save_checkpoint(path: Path, model, opt, mcfg, tcfg, step, best_val):
                 "train_cfg": asdict(tcfg), "step": step, "best_val": best_val, "commit": git_commit()}, path)
 
 
+def init_weights_from(model: GPT, path: Path) -> None:
+    from nanosql.model.attention import mha_to_gqa
+
+    ck = torch.load(path, map_location="cpu", weights_only=False)
+    sd, src = ck["model"], GPTConfig(**ck["model_cfg"])
+    if src.n_kv_head != model.cfg.n_kv_head:
+        print(f"init_from {path.name}: pooling K/V heads {src.n_kv_head} -> {model.cfg.n_kv_head}")
+        sd = mha_to_gqa(sd, src.n_head, model.cfg.n_kv_head) if src.n_kv_head == src.n_head else sd
+    model.load_state_dict(sd)
+
+
 def load_checkpoint(path, device: str = "auto"):
     """-> (model, tokenizer, model_cfg, device). Used by eval/."""
     device = pick_device(device)
@@ -228,6 +242,8 @@ def train(tcfg: TrainConfig, mcfg: GPTConfig):
     }
 
     model = GPT(mcfg).to(device)
+    if tcfg.init_from:
+        init_weights_from(model, artifact(tcfg.init_from))
     opt = make_optimizer(model, tcfg, device)
 
     # mixed precision: bf16 on Ampere+, fp16 + GradScaler on T4 (no fast bf16), fp32 on mps/cpu
