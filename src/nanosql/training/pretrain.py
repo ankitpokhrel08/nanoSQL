@@ -21,7 +21,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from nanosql.model.gpt import GPT, GPTConfig
+from nanosql.model.config import GPTConfig
+from nanosql.model.gpt import GPT
 from nanosql.paths import ROOT, RUNS_DIR, artifact
 from nanosql.tokenizer.bpe import BPETokenizer
 
@@ -52,7 +53,8 @@ class TrainConfig:
     sql_eval_interval: int = 500
     sql_eval_samples: int = 100
     log_interval: int = 25
-    checkpoint_steps: tuple = ()  # extra snapshots, e.g. (500,): "what did the model know at step 500?"
+    checkpoint_steps: tuple = ()
+    log_layer_grad_norms: bool = False  # per-block gradient norms in log.jsonl (Pre-LN vs Post-LN, E6)  # extra snapshots, e.g. (500,): "what did the model know at step 500?"
     wandb: bool = False
 
 
@@ -317,16 +319,26 @@ def train(tcfg: TrainConfig, mcfg: GPTConfig):
                 _, loss = model(x, y)
             scaler.scale(loss / tcfg.grad_accum).backward()
         scaler.unscale_(opt)
+        layer_norms = None
+        if tcfg.log_layer_grad_norms and step % tcfg.log_interval == 0:  # before clipping: the raw gradient
+            layer_norms = [torch.norm(torch.stack([p.grad.norm() for p in b.parameters() if p.grad is not None])).item()
+                           for b in model.blocks]
         gnorm = torch.nn.utils.clip_grad_norm_(model.parameters(), tcfg.grad_clip)
         scaler.step(opt)
         scaler.update()
         opt.zero_grad(set_to_none=True)
 
         if step % tcfg.log_interval == 0:
+            if device == "cuda":
+                torch.cuda.synchronize()  # GPU work is async: wait for it, or the timing measures nothing
             dt = time.time() - t0
             t0 = time.time()
             tps = tokens_per_step * (tcfg.log_interval if step else 1) / dt
             rec = {"step": step, "loss": loss.item(), "lr": lr, "grad_norm": gnorm.item(), "tok_per_s": tps}
+            if device == "cuda":
+                rec["peak_mem_mb"] = torch.cuda.max_memory_allocated() / 2**20
+            if layer_norms is not None:
+                rec["layer_grad_norms"] = layer_norms
             print(f"step {step:5d} | loss {loss.item():.4f} | lr {lr:.2e} | gnorm {gnorm.item():.2f} | {tps:,.0f} tok/s")
             log(rec)
             if wb:

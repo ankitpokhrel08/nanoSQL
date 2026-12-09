@@ -5,7 +5,8 @@ import math
 import pytest
 import torch
 
-from nanosql.model.gpt import GPT, GPTConfig
+from nanosql.model.config import GPTConfig
+from nanosql.model.gpt import GPT
 
 TINY = dict(vocab_size=100, block_size=32, n_layer=2, n_head=2, d_model=32, dropout=0.0)
 
@@ -96,3 +97,54 @@ def test_overfit_one_batch():
         loss.backward()
         opt.step()
     assert loss.item() < 0.1, f"loss stuck at {loss.item():.3f}"
+
+
+# ---------------------------------------------------------------------------- every flag alone + both presets (Step 6)
+from nanosql.model.config import llama  # noqa: E402
+
+VARIANTS = {
+    "gpt2": {},
+    "rmsnorm": dict(use_rmsnorm=True),
+    "swiglu": dict(use_swiglu=True, d_ff=64),
+    "rope": dict(use_rope=True),
+    "gqa": dict(n_head=4, n_kv_head=2),
+    "mqa": dict(n_head=4, n_kv_head=1),
+    "no_bias": dict(bias=False),
+    "postnorm": dict(prenorm=False),
+}
+
+
+def build(name):
+    torch.manual_seed(0)
+    if name == "llama":
+        return GPT(llama(**{**TINY, "n_head": 4, "d_ff": 64}))
+    return GPT(GPTConfig(**{**TINY, **VARIANTS[name]}))
+
+
+@pytest.mark.parametrize("name", [*VARIANTS, "llama"])
+def test_variant_is_causal(name):
+    m = build(name).eval()
+    idx = torch.randint(0, 100, (2, 20))
+    idx2 = idx.clone()
+    idx2[:, 12:] = (idx2[:, 12:] + 1) % 100
+    torch.testing.assert_close(m(idx)[0][:, :12], m(idx2)[0][:, :12])
+
+
+@pytest.mark.parametrize("name", [*VARIANTS, "llama"])
+def test_variant_overfits_one_batch(name):
+    m = build(name).train()
+    x = torch.randint(0, 100, (4, 32))
+    y = torch.roll(x, -1, dims=1)
+    opt = torch.optim.AdamW(m.parameters(), lr=3e-3)
+    for _ in range(300):
+        _, loss = m(x, y)
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+    print(f"{name:9s} {m.num_params():>8,} params  final loss {loss.item():.4f}")
+    assert loss.item() < 0.1, f"{name}: loss stuck at {loss.item():.3f}"
+
+
+def test_no_bias_means_no_bias_anywhere():
+    m = GPT(llama())
+    assert not [n for n, _ in m.named_parameters() if n.endswith("bias")]

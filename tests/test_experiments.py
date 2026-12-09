@@ -7,7 +7,8 @@ import torch.nn.functional as F
 from nanosql.data.bursty import CITY_RE, make_bursty_docs
 from nanosql.evaluation.icl import PREFIX, build_prompt
 from nanosql.evaluation.scoring import score
-from nanosql.model.gpt import GPT, GPTConfig
+from nanosql.model.config import GPTConfig
+from nanosql.model.gpt import GPT
 from nanosql.tokenizer.bpe import BPETokenizer
 from nanosql.training.pretrain import tokenize_file
 
