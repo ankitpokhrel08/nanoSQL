@@ -3,7 +3,8 @@
     python scripts/eval_nl2sql.py <ckpt> [--n 1000]        # -> <run>/eval/nl2sql.json
 
 Splits: val, test_phrasing, test_template (artifacts/data/nl2sql/*.jsonl, a fixed random sample of --n each) and
-test_human (data/human_test/questions.tsv: question<TAB>gold SQL, written by hand; rows without gold SQL are skipped).
+test_human (data/human_test/questions.tsv: question<TAB>gold SQL<TAB>note, written by hand; rows without gold SQL are
+skipped: vague, subjective or relative-date questions have no single right query).
 """
 
 import argparse
@@ -29,7 +30,7 @@ def load_human(path: Path = HUMAN) -> list[dict]:
     for line in path.read_text().splitlines():
         if not line.strip() or line.startswith("#"):
             continue
-        q, _, sql = line.partition("\t")
+        q, sql = (line.split("\t") + [""])[:2]  # question<TAB>gold SQL<TAB>note
         if sql.strip():
             rows.append({"question": q.strip(), "sql": sql.strip(), "level": classify_level(sql)})
     return rows
