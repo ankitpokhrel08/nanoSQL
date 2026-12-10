@@ -1,0 +1,133 @@
+{
+  "n": 100,
+  "counts": {
+    "wording": 47,
+    "missing_pattern": 52,
+    "ambiguous": 1
+  },
+  "m3_correct": {
+    "wording": 27,
+    "missing_pattern": 0,
+    "ambiguous": 1
+  },
+  "m3_acc_within_tag": {
+    "wording": 0.574468085106383,
+    "missing_pattern": 0.0,
+    "ambiguous": 1.0
+  },
+  "ceiling_wording_share": 0.47,
+  "missing_patterns": [
+    [
+      "plain projection / SELECT * FROM t, no filter",
+      4
+    ],
+    [
+      "IN (...) / != filter",
+      4
+    ],
+    [
+      "join projection, no filter/aggregate",
+      4
+    ],
+    [
+      "filter + ORDER BY/LIMIT, or join filter not in templates",
+      4
+    ],
+    [
+      "two conditions in one WHERE",
+      3
+    ],
+    [
+      "group by month/year/quarter (strftime)",
+      3
+    ],
+    [
+      "GROUP BY over a join (key not in templates)",
+      3
+    ],
+    [
+      "ORDER BY aggregate LIMIT 1 over a join",
+      3
+    ],
+    [
+      "date comparison (>, <, arithmetic)",
+      2
+    ],
+    [
+      "LIKE on a letter prefix",
+      2
+    ],
+    [
+      "ORDER BY without LIMIT (full sorted list)",
+      2
+    ],
+    [
+      "per-group max (correlated subquery)",
+      2
+    ],
+    [
+      "month filter (strftime '%m')",
+      1
+    ],
+    [
+      "numeric filter on order_items",
+      1
+    ],
+    [
+      "row with the minimum (= MIN subquery)",
+      1
+    ],
+    [
+      "HAVING with >= (templates only use >)",
+      1
+    ],
+    [
+      "GROUP BY + ORDER BY aggregate",
+      1
+    ],
+    [
+      "COUNT(DISTINCT ...)",
+      1
+    ],
+    [
+      "two aggregates in one SELECT",
+      1
+    ],
+    [
+      "HAVING on AVG",
+      1
+    ],
+    [
+      "GROUP BY over a join + ORDER BY aggregate",
+      1
+    ],
+    [
+      "top-n groups (ORDER BY aggregate LIMIT n)",
+      1
+    ],
+    [
+      "aggregate over a join, no grouping",
+      1
+    ],
+    [
+      "HAVING COUNT(DISTINCT) on one table",
+      1
+    ],
+    [
+      "COUNT over a grouped subquery / anti-join",
+      1
+    ],
+    [
+      "aggregate of an aggregate (CTE / subquery)",
+      1
+    ],
+    [
+      "column-to-column comparison",
+      1
+    ],
+    [
+      "IN subquery across tables",
+      1
+    ]
+  ]
+}

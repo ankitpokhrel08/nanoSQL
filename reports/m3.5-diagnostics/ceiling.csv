@@ -1,0 +1,101 @@
+question_id,question,tag,pattern,m3_correct,gold_sql
+H1,Show all customers from Pokhara.,wording,filter_cat,1,SELECT * FROM customers WHERE city = 'Pokhara'
+H2,List the names of all products in the books category.,wording,names_cat,1,SELECT name FROM products WHERE category = 'books'
+H3,Which products cost more than 5000?,wording,num_gt,0,SELECT * FROM products WHERE price > 5000
+H4,Show me all cancelled orders.,wording,filter_cat,1,SELECT * FROM orders WHERE status = 'cancelled'
+H5,What are the names and cities of all customers?,missing_pattern,"plain projection / SELECT * FROM t, no filter",0,"SELECT name, city FROM customers"
+H6,List all employees who work in Lalitpur.,wording,filter_cat,1,SELECT * FROM employees WHERE city = 'Lalitpur'
+H7,Show employees earning more than 100000.,wording,num_gt,0,SELECT * FROM employees WHERE salary > 100000
+H8,Find products cheaper than 500.,wording,num_lt,0,SELECT * FROM products WHERE price < 500
+H9,Which customers signed up in 2024?,wording,year,1,"SELECT * FROM customers WHERE strftime('%Y', signup_date) = '2024'"
+H10,Show orders that are still pending.,wording,filter_cat,1,SELECT * FROM orders WHERE status = 'pending'
+H11,List all departments and their budgets.,missing_pattern,"plain projection / SELECT * FROM t, no filter",0,"SELECT name, budget FROM departments"
+H12,Show employees hired after 2022.,missing_pattern,"date comparison (>, <, arithmetic)",0,SELECT * FROM employees WHERE hire_date >= '2023-01-01'
+H13,Which products are in electronics or sports?,missing_pattern,IN (...) / != filter,0,"SELECT * FROM products WHERE category IN ('electronics', 'sports')"
+H14,Show customers who are not from Kathmandu.,missing_pattern,IN (...) / != filter,0,SELECT * FROM customers WHERE city != 'Kathmandu'
+H15,List products priced between 1000 and 3000.,wording,num_between,0,SELECT * FROM products WHERE price BETWEEN 1000 AND 3000
+H16,Show all orders placed in January.,missing_pattern,month filter (strftime '%m'),0,"SELECT * FROM orders WHERE strftime('%m', order_date) = '01'"
+H17,Which departments are based in Kathmandu?,wording,filter_cat,1,SELECT * FROM departments WHERE city = 'Kathmandu'
+H18,Show customers whose name starts with S.,missing_pattern,LIKE on a letter prefix,0,SELECT * FROM customers WHERE name LIKE 'S%'
+H19,List all the different cities our customers come from.,wording,distinct,0,SELECT DISTINCT city FROM customers
+H20,What categories of products do we sell?,wording,distinct,0,SELECT DISTINCT category FROM products
+H21,Show employees whose name starts with A.,missing_pattern,LIKE on a letter prefix,0,SELECT * FROM employees WHERE name LIKE 'A%'
+H22,List order items with quantity more than 5.,missing_pattern,numeric filter on order_items,0,SELECT * FROM order_items WHERE quantity > 5
+H23,Show delivered orders.,wording,filter_cat,1,SELECT * FROM orders WHERE status = 'delivered'
+H24,Employees in Pokhara earning less than 50000.,missing_pattern,two conditions in one WHERE,0,SELECT * FROM employees WHERE city = 'Pokhara' AND salary < 50000
+H25,Grocery products under 200.,missing_pattern,two conditions in one WHERE,0,SELECT * FROM products WHERE category = 'grocery' AND price < 200
+H26,Customers from Bhaktapur or Lalitpur.,missing_pattern,IN (...) / != filter,0,"SELECT * FROM customers WHERE city IN ('Bhaktapur', 'Lalitpur')"
+H27,Orders that are not cancelled.,missing_pattern,IN (...) / != filter,0,SELECT * FROM orders WHERE status != 'cancelled'
+H28,Show all employees.,missing_pattern,"plain projection / SELECT * FROM t, no filter",0,SELECT * FROM employees
+H29,Show product names and prices.,missing_pattern,"plain projection / SELECT * FROM t, no filter",0,"SELECT name, price FROM products"
+H30,Which customers joined before 2023?,missing_pattern,"date comparison (>, <, arithmetic)",0,SELECT * FROM customers WHERE signup_date < '2023-01-01'
+H31,Give me top 10 rows of highest salary.,wording,topn_high,1,SELECT * FROM employees ORDER BY salary DESC LIMIT 10
+H32,How many customers do we have?,wording,count,0,SELECT COUNT(*) FROM customers
+H33,What is the average product price?,wording,agg,1,SELECT AVG(price) FROM products
+H34,How many orders have been delivered?,wording,count_cat,1,SELECT COUNT(*) FROM orders WHERE status = 'delivered'
+H35,What is the most expensive product?,wording,max_row,0,"SELECT name, price FROM products WHERE price = (SELECT MAX(price) FROM products)"
+H36,Show the 5 cheapest products.,wording,topn_low,0,SELECT * FROM products ORDER BY price ASC LIMIT 5
+H37,How many customers are there in each city?,wording,group_count,1,"SELECT city, COUNT(*) FROM customers GROUP BY city"
+H38,Average price for each category.,wording,group_agg,1,"SELECT category, AVG(price) FROM products GROUP BY category"
+H39,How many orders are in each status?,wording,group_count,1,"SELECT status, COUNT(*) FROM orders GROUP BY status"
+H40,What is the total salary paid to all employees?,wording,agg,0,SELECT SUM(salary) FROM employees
+H41,Which city has the most customers?,wording,group_most,1,SELECT city FROM customers GROUP BY city ORDER BY COUNT(*) DESC LIMIT 1
+H42,Show the 3 newest customers.,wording,recent,1,SELECT * FROM customers ORDER BY signup_date DESC LIMIT 3
+H43,Who is the lowest paid employee?,missing_pattern,row with the minimum (= MIN subquery),0,"SELECT name, salary FROM employees WHERE salary = (SELECT MIN(salary) FROM employees)"
+H44,"How many products are in each category, most first?",missing_pattern,ORDER BY without LIMIT (full sorted list),0,"SELECT category, COUNT(*) FROM products GROUP BY category ORDER BY COUNT(*) DESC"
+H45,What is the highest salary in the company?,wording,agg,0,SELECT MAX(salary) FROM employees
+H46,Which categories have more than 20 products?,wording,having,0,SELECT category FROM products GROUP BY category HAVING COUNT(*) > 20
+H47,Which cities have at least 30 customers?,missing_pattern,HAVING with >= (templates only use >),0,SELECT city FROM customers GROUP BY city HAVING COUNT(*) >= 30
+H48,Number of employees per city.,wording,group_count,1,"SELECT city, COUNT(*) FROM employees GROUP BY city"
+H49,"Average salary by city, highest first.",missing_pattern,GROUP BY + ORDER BY aggregate,0,"SELECT city, AVG(salary) FROM employees GROUP BY city ORDER BY AVG(salary) DESC"
+H50,How many customers signed up each year?,missing_pattern,group by month/year/quarter (strftime),0,"SELECT strftime('%Y', signup_date), COUNT(*) FROM customers GROUP BY 1"
+H51,How many orders were placed each month in 2024?,missing_pattern,group by month/year/quarter (strftime),0,"SELECT strftime('%Y-%m', order_date), COUNT(*) FROM orders WHERE strftime('%Y', order_date) = '2024' GROUP BY 1"
+H52,Which department has the largest budget?,wording,max_row,1,SELECT name FROM departments WHERE budget = (SELECT MAX(budget) FROM departments)
+H53,What is the total budget of all departments?,wording,agg,1,SELECT SUM(budget) FROM departments
+H54,List products sorted by price from high to low.,missing_pattern,ORDER BY without LIMIT (full sorted list),0,SELECT * FROM products ORDER BY price DESC
+H55,How many different cities do our employees live in?,missing_pattern,COUNT(DISTINCT ...),0,SELECT COUNT(DISTINCT city) FROM employees
+H56,What are the cheapest and most expensive prices?,missing_pattern,two aggregates in one SELECT,0,"SELECT MIN(price), MAX(price) FROM products"
+H57,What is the total quantity of items ordered?,wording,agg,0,SELECT SUM(quantity) FROM order_items
+H58,Show the 10 most recent orders.,wording,recent,1,SELECT * FROM orders ORDER BY order_date DESC LIMIT 10
+H59,How many employees were hired each year?,missing_pattern,group by month/year/quarter (strftime),0,"SELECT strftime('%Y', hire_date), COUNT(*) FROM employees GROUP BY 1"
+H60,Which categories have an average price above 2000?,missing_pattern,HAVING on AVG,0,SELECT category FROM products GROUP BY category HAVING AVG(price) > 2000
+H61,Show each order with the customer's name.,missing_pattern,"join projection, no filter/aggregate",0,"SELECT o.id, o.order_date, o.status, c.name FROM orders o JOIN customers c ON o.customer_id = c.id"
+H62,List employees with their department name.,missing_pattern,"join projection, no filter/aggregate",0,"SELECT e.name, d.name FROM employees e JOIN departments d ON e.department_id = d.id"
+H63,Which employees work in the sales department?,wording,dept_staff,0,SELECT e.name FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.name = 'sales'
+H64,Show orders placed by customers from Pokhara.,missing_pattern,"filter + ORDER BY/LIMIT, or join filter not in templates",0,SELECT o.* FROM customers c JOIN orders o ON o.customer_id = c.id WHERE c.city = 'Pokhara'
+H65,How many orders has each customer placed?,missing_pattern,GROUP BY over a join (key not in templates),0,"SELECT c.name, COUNT(*) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id"
+H66,Number of employees in each department.,wording,dept_count,1,"SELECT d.name, COUNT(*) FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name"
+H67,Average salary per department.,wording,dept_agg,1,"SELECT d.name, AVG(e.salary) FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name"
+H68,Show the products in order number 5.,missing_pattern,"filter + ORDER BY/LIMIT, or join filter not in templates",0,SELECT p.name FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = 5
+H69,Total quantity sold for each product.,missing_pattern,GROUP BY over a join (key not in templates),0,"SELECT p.name, SUM(oi.quantity) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id"
+H70,Which customers have a cancelled order?,wording,cust_status,0,SELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status = 'cancelled'
+H71,"Total salary cost of each department, highest first.",missing_pattern,GROUP BY over a join + ORDER BY aggregate,0,"SELECT d.name, SUM(e.salary) FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name ORDER BY SUM(e.salary) DESC"
+H72,Which department has the most employees?,missing_pattern,ORDER BY aggregate LIMIT 1 over a join,0,SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name ORDER BY COUNT(*) DESC LIMIT 1
+H73,Employees in the IT department earning more than 80000.,missing_pattern,two conditions in one WHERE,0,SELECT e.name FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.name = 'IT' AND e.salary > 80000
+H74,Show delivered orders with the customer's name and city.,missing_pattern,"join projection, no filter/aggregate",0,"SELECT o.id, c.name, c.city FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status = 'delivered'"
+H75,How many orders came from each city?,wording,orders_per_city,0,"SELECT c.city, COUNT(*) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.city"
+H76,Top 5 customers by number of orders.,missing_pattern,top-n groups (ORDER BY aggregate LIMIT n),0,"SELECT c.name, COUNT(*) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY COUNT(*) DESC LIMIT 5"
+H77,Show the employees of departments based in Kathmandu.,wording,dept_city_staff,0,SELECT e.name FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.city = 'Kathmandu'
+H78,Show product name and quantity for every order item.,missing_pattern,"join projection, no filter/aggregate",0,"SELECT p.name, oi.quantity FROM order_items oi JOIN products p ON p.id = oi.product_id"
+H79,Which customers placed an order in 2025?,missing_pattern,"filter + ORDER BY/LIMIT, or join filter not in templates",0,"SELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE strftime('%Y', o.order_date) = '2025'"
+H80,Which category sold the most items?,missing_pattern,ORDER BY aggregate LIMIT 1 over a join,0,SELECT p.category FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category ORDER BY SUM(oi.quantity) DESC LIMIT 1
+H81,Which products are cheaper than the average price?,wording,above_avg,0,SELECT * FROM products WHERE price < (SELECT AVG(price) FROM products)
+H82,Which employees earn more than the average salary?,wording,above_avg,1,SELECT * FROM employees WHERE salary > (SELECT AVG(salary) FROM employees)
+H83,Which customers have never placed an order?,wording,no_orders,1,SELECT c.name FROM customers c LEFT JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL
+H84,Which products have never been ordered?,wording,never_sold,1,SELECT p.name FROM products p LEFT JOIN order_items oi ON oi.product_id = p.id WHERE oi.order_id IS NULL
+H85,How much has each customer spent in total?,missing_pattern,GROUP BY over a join (key not in templates),0,"SELECT c.name, SUM(oi.quantity * p.price) FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.id"
+H86,Top 5 customers by total spending.,wording,top_spenders,1,"SELECT c.name, SUM(oi.quantity * p.price) FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.id ORDER BY SUM(oi.quantity * p.price) DESC LIMIT 5"
+H87,What is the total revenue from delivered orders?,missing_pattern,"aggregate over a join, no grouping",0,SELECT SUM(oi.quantity * p.price) FROM orders o JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id WHERE o.status = 'delivered'
+H88,Revenue by product category.,wording,revenue_cat,1,"SELECT p.category, SUM(oi.quantity * p.price) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category"
+H89,What is the most popular product by quantity sold?,missing_pattern,ORDER BY aggregate LIMIT 1 over a join,0,SELECT p.name FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id ORDER BY SUM(oi.quantity) DESC LIMIT 1
+H90,Which employees earn more than the average salary of their department?,wording,above_dept_avg,0,"SELECT e.name, e.salary FROM employees e WHERE e.salary > (SELECT AVG(salary) FROM employees WHERE department_id = e.department_id)"
+H91,Who is the highest-paid employee in each department?,missing_pattern,per-group max (correlated subquery),0,"SELECT d.name, e.name, e.salary FROM employees e JOIN departments d ON e.department_id = d.id WHERE e.salary = (SELECT MAX(salary) FROM employees WHERE department_id = e.department_id)"
+H92,Which customers from Kathmandu bought electronics?,missing_pattern,"filter + ORDER BY/LIMIT, or join filter not in templates",0,SELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id WHERE c.city = 'Kathmandu' AND p.category = 'electronics'
+H93,Which orders contain more than 3 different products?,missing_pattern,HAVING COUNT(DISTINCT) on one table,0,SELECT order_id FROM order_items GROUP BY order_id HAVING COUNT(DISTINCT product_id) > 3
+H94,Which departments spend more on salaries than their budget?,ambiguous,monthly salary vs yearly budget: which period?,1,SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.id HAVING SUM(e.salary) > d.budget
+H95,What is the most expensive product in each category?,missing_pattern,per-group max (correlated subquery),0,"SELECT category, name, price FROM products p WHERE price = (SELECT MAX(price) FROM products WHERE category = p.category)"
+H96,How many customers placed more than 5 orders?,missing_pattern,COUNT over a grouped subquery / anti-join,0,SELECT COUNT(*) FROM (SELECT customer_id FROM orders GROUP BY customer_id HAVING COUNT(*) > 5)
+H97,What is the average order value?,missing_pattern,aggregate of an aggregate (CTE / subquery),0,SELECT AVG(v) FROM (SELECT SUM(oi.quantity * p.price) AS v FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY oi.order_id)
+H98,Which employees live in the same city as their department?,missing_pattern,column-to-column comparison,0,SELECT e.name FROM employees e JOIN departments d ON e.department_id = d.id WHERE e.city = d.city
+H99,Which cities have both customers and employees?,missing_pattern,IN subquery across tables,0,SELECT DISTINCT city FROM customers WHERE city IN (SELECT city FROM employees)
+H100,Who is the customer that spent the most money overall?,wording,top_spenders,0,SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.id ORDER BY SUM(oi.quantity * p.price) DESC LIMIT 1
