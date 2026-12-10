@@ -510,11 +510,11 @@ def generate_pairs(n: int, seed: int = 0, db_path: Path = DB_PATH, noise: float 
     rng = random.Random(seed)
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     V = Values(con)
-    by_q: dict[str, dict] = {}
+    by_key: dict[str, dict] = {}  # key = the clean question in lower case
     ambiguous: set[str] = set()
     count = {t.id: 0 for t in TEMPLATES}
     attempts = 0
-    while len(by_q) < n and attempts < n * 30:
+    while len(by_key) < n and attempts < n * 30:
         attempts += 1
         open_tpls = [t for t in TEMPLATES if count[t.id] < per_template]
         if not open_tpls:
@@ -522,24 +522,28 @@ def generate_pairs(n: int, seed: int = 0, db_path: Path = DB_PATH, noise: float 
         tpl = rng.choice(open_tpls)
         slots, combo = tpl.sample(rng, V)
         p = rng.randrange(len(tpl.q))
-        q = capitalise(tpl.q[p].format(**slots)) if rng.random() < 0.5 else tpl.q[p].format(**slots)
-        if rng.random() < noise:
-            q = add_noise(rng, q)
+        clean = tpl.q[p].format(**slots)
         sql = tpl.sql.format(**slots)
-        if q in ambiguous:
+        # De-duplicate on the CLEAN question, before noise: otherwise templates with few distinct questions run out
+        # of new clean ones and fill their quota with noisy variants (a typo makes a "new" question).
+        key = clean.lower()
+        if key in ambiguous:
             continue
-        if q in by_q:
-            if by_q[q]["sql"] != sql:
-                ambiguous.add(q)
-                count[by_q.pop(q)["template"]] -= 1
+        if key in by_key:
+            if by_key[key]["sql"] != sql:
+                ambiguous.add(key)
+                count[by_key.pop(key)["template"]] -= 1
             continue
         if not runs(con, sql):
             continue
-        by_q[q] = {"question": q, "sql": sql, "level": tpl.level, "template": tpl.id, "phrasing": p,
-                   "combo": "|".join((tpl.id,) + combo)}
+        q = capitalise(clean) if rng.random() < 0.5 else clean
+        if rng.random() < noise:
+            q = add_noise(rng, q)
+        by_key[key] = {"question": q, "sql": sql, "level": tpl.level, "template": tpl.id, "phrasing": p,
+                       "combo": "|".join((tpl.id,) + combo)}
         count[tpl.id] += 1
     con.close()
-    return list(by_q.values())
+    return list(by_key.values())
 
 
 def _hash01(s: str) -> float:

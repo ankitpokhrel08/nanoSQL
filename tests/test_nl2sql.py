@@ -70,6 +70,13 @@ def test_noise_rate(pairs):
     assert 0.01 < upper < 0.04
 
 
+def test_noise_rate_when_templates_saturate(db):
+    """Templates with few distinct questions must not fill up with noisy variants (dedup happens before noise)."""
+    pairs = generate_pairs(4000, seed=1, db_path=db, per_template=400)
+    upper = sum(p["question"].isupper() for p in pairs) / len(pairs)
+    assert upper < 0.04
+
+
 def test_add_noise_changes_text():
     rng = random.Random(1)
     q = "Show the five employees with the highest salary?"
