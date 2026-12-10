@@ -26,7 +26,8 @@ SHARDS = DATA_DIR / "pretrain" / "tokens"
 def find_shard_dir() -> Path:
     if (SHARDS / "meta.json").exists():
         return SHARDS
-    for meta in sorted(Path("/kaggle/input").glob("*/artifacts/data/pretrain/tokens/meta.json")):
+    # another kernel's output is mounted at /kaggle/input/notebooks/<owner>/<kernel>/ (older layout: /kaggle/input/<kernel>/)
+    for meta in sorted(Path("/kaggle/input").glob("**/artifacts/data/pretrain/tokens/meta.json")):
         return meta.parent
     raise FileNotFoundError(f"no token shards in {SHARDS} or /kaggle/input/*/: run scripts/encode_pretrain.py")
 
