@@ -85,13 +85,14 @@ def main():
     assert not bad, f"{len(bad)} docs encode differently, e.g. {check[bad[0]][:200]!r}"
 
     # 2. compression on held-out text (+ the M3 tokenizer for comparison)
-    m3 = BPETokenizer.load(TOKENIZER_DIR / "nl2sql_4096.json")
+    m3_path = TOKENIZER_DIR / "nl2sql_4096.json"  # M3's tokenizer, for comparison (absent on a fresh Kaggle run)
+    m3 = to_hf(BPETokenizer.load(m3_path)) if m3_path.exists() else None
     held = {"english (fineweb val)": "\n".join(docs("fineweb_val.jsonl", 3)),
             "sql (our corpus, held out)": "\n".join(docs("sql_corpus.txt")[-20000:]),
             "gretel sql (held out)": "\n".join(docs("gretel_sql.jsonl")[-3000:]),
             "m3 questions": "\n".join(docs("m3_questions.txt")[:5000])}
     report["tokens_per_char"] = {k: {"v3": round(len(hf.encode(v).ids) / len(v), 3),
-                                     "m3_4096": round(len(to_hf(m3).encode(v).ids) / len(v), 3)}
+                                     "m3_4096": round(len(m3.encode(v).ids) / len(v), 3) if m3 else None}
                                  for k, v in held.items()}
 
     # 3. how many tokens each pretraining source holds (sets how often P2 repeats its SQL)

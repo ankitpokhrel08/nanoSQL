@@ -130,7 +130,7 @@ def push(ref: str, slug: str, args) -> None:
         (tmp / "kernel-metadata.json").write_text(json.dumps({
             "id": ref, "title": slug, "code_file": "run.py", "language": "python", "kernel_type": "script",
             "is_private": True, "enable_gpu": gpu, "enable_internet": True,
-            "dataset_sources": [], "competition_sources": [], "kernel_sources": [],
+            "dataset_sources": [], "competition_sources": [], "kernel_sources": args.kernel_source,
         }, indent=2))
         cmd = ["kernels", "push", "-p", str(tmp)]
         if gpu:
@@ -158,6 +158,10 @@ def main():
     ap.add_argument("--attach", action="store_true", help="don't push: wait for + download an existing run")
     ap.add_argument("--no-wait", action="store_true", help="push and return immediately")
     ap.add_argument("--poll", type=int, default=30)
+    ap.add_argument("--download", default=None, help="regex: download only matching output files (big shards stay "
+                                                     "on Kaggle); the run log is always downloaded")
+    ap.add_argument("--kernel-source", action="append", default=[],
+                    help="another kernel's output to mount read-only at /kaggle/input/<slug>/ (e.g. owner/nanosql-x)")
     args = ap.parse_args()
     global ACCOUNT
     ACCOUNT = args.account
@@ -188,7 +192,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         # the download sometimes stops partway without an error; the run log is written last, so retry until it's there
         for attempt in range(4):
-            kaggle("kernels", "output", ref, "-p", tmp, "-o", check=False)
+            pattern = ["--file-pattern", f"({args.download})|\\.log$"] if args.download else []
+            kaggle("kernels", "output", ref, "-p", tmp, "-o", *pattern, check=False)
             if any(Path(tmp).glob("*.log")):
                 break
             print(f"download incomplete (no run log yet), retrying ({attempt + 1}/3)")
