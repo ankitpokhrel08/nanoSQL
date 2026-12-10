@@ -1,5 +1,5 @@
 """M4 P2: as P1 (m4_english.py), but 85% English, 10% SQL text, 5% question -> SQL (Gretel, other schemas).
-At 600M tokens the SQL text (18.6M tokens) is read ~3.2 times and Gretel question -> SQL (5.7M) ~5.3 times."""
+At 1B tokens the SQL text (18.6M tokens) is read ~5.4 times and Gretel question -> SQL (5.7M) ~8.8 times."""
 
 import runpy as _runpy
 from pathlib import Path as _Path
