@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BUNDLE = ["src", "configs", "scripts", "tests", "pyproject.toml"]
+BUNDLE = ["src", "configs", "scripts", "tests", "data", "pyproject.toml"]
 KAGGLE = str(Path(sys.executable).parent / "kaggle")
 
 REMOTE_TEMPLATE = r'''

@@ -7,14 +7,17 @@ bigger model and loss masking changed nothing, so the guess is that the model is
 bottleneck. Before the 15–20 GPU-hour Phase 3 plan, two cheap diagnostics check whether English pretraining can pay
 off. All M3 data, templates and splits stay frozen.
 
-## Predictions (Ankit, written before running)
+## Predictions (written before running)
 
-| question | prediction |
-|---|---|
-| share of `wording` questions in the 176 (the ceiling) | ___ |
-| Qwen few-shot on the 176 | ___ |
-| Qwen + LoRA on unseen wording | ___ |
-| Qwen + LoRA on the 176 | ___ |
+Ankit asked Claude to make them. The ceiling estimate is **not blind**: Claude assigned the tags, so it effectively
+knows the count. The three Qwen predictions are blind.
+
+| question | prediction (Claude) | reasoning |
+|---|---|---|
+| share of `wording` questions in the 176 (the ceiling) | ~19% *(not blind)* | most questions need SQL shapes the 41 templates never teach |
+| Qwen few-shot on the 176 | ~12% | Qwen saw SQL in pretraining, but it is a 0.5B base model, and the grader is strict (exact column list) |
+| Qwen + LoRA on unseen wording | ~75% | real English should carry a new phrasing to the right template |
+| Qwen + LoRA on the 176 | ~17% | capped near the ceiling: fine-tuning on templates pulls it towards template SQL, so its own SQL knowledge helps only a little |
 
 ## Step A: ceiling analysis of test-human (no GPU)
 
