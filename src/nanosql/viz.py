@@ -45,7 +45,7 @@ def bars(ax, groups, series, colors, names):
 
 
 def legend(ax, **kw):
-    ax.legend(frameon=False, fontsize=9, labelcolor=INK2, **kw)
+    ax.legend(**{"frameon": False, "fontsize": 9, "labelcolor": INK2, **kw})
 
 
 def save(fig, path):

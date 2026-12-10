@@ -2,6 +2,7 @@
 
     python scripts/ablate.py baseline E1 E2 E4a       # several experiments, in order
     python scripts/ablate.py E1 --smoke               # 20 steps, tiny batches: pipeline check only
+    python scripts/ablate.py E6 --only L24            # a subset of arms (split an experiment across GPUs)
 
 Per run (artifacts/runs/arch/<exp>/<arm>/s<seed>/):
     training         log.jsonl (val loss every 100 steps, tok/s, peak memory), checkpoints
@@ -13,6 +14,7 @@ Checkpoints are deleted after each experiment (except KEEP) so Kaggle outputs st
 """
 
 import argparse
+import re
 import runpy
 import shutil
 import subprocess
@@ -56,10 +58,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("experiments", nargs="+", choices=list(EXP["EXPERIMENTS"]))
     ap.add_argument("--smoke", action="store_true")
+    ap.add_argument("--only", default=None, help="regex on arm names, e.g. L24 or post.*L24")
     args = ap.parse_args()
     for exp in args.experiments:
         spec = EXP["EXPERIMENTS"][exp]
         for arm, flags in spec["arms"].items():
+            if args.only and not re.search(args.only, arm):
+                continue
             flags = dict(flags)
             seeds = flags.pop("_seeds", spec["seeds"])
             for seed in seeds:

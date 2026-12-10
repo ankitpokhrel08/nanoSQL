@@ -10,7 +10,8 @@ What it does:
   2. pushes a private script kernel `<user>/nanosql-<name>` on a T4 GPU and runs the commands in order
   3. waits for it to finish, then merges the run's artifacts/ into the local artifacts/
 
-Credentials: project-local .kaggle/access_token (never ~/.kaggle).
+Credentials: project-local .kaggle/access_token (never ~/.kaggle). A second account's token goes in
+.kaggle/<username>_token and is picked with --account <username>: each account has its own GPU queue and quota.
 """
 
 import argparse
@@ -52,11 +53,14 @@ for cmd in COMMANDS:
 '''
 
 
+ACCOUNT = None  # None = the default token (.kaggle/access_token); set from --account
+
+
 def kaggle_env() -> dict:
     env = dict(os.environ)
     cfg = ROOT / ".kaggle"
     env["KAGGLE_CONFIG_DIR"] = str(cfg)
-    env["KAGGLE_API_TOKEN"] = (cfg / "access_token").read_text().strip()
+    env["KAGGLE_API_TOKEN"] = (cfg / (f"{ACCOUNT}_token" if ACCOUNT else "access_token")).read_text().strip()
     return env
 
 
@@ -68,6 +72,8 @@ def kaggle(*args, check=True) -> str:
 
 
 def username() -> str:
+    if ACCOUNT:
+        return ACCOUNT
     m = re.search(r"username:\s*(\S+)", kaggle("config", "view"))
     if not m:
         raise SystemExit("could not read Kaggle username: check .kaggle/access_token")
@@ -144,14 +150,17 @@ def main():
     ap.add_argument("commands", nargs="*", help="shell commands, run in order from the repo root")
     ap.add_argument("--name", required=True, help="kernel name, e.g. gpt2-sql")
     ap.add_argument("--accelerator", default="NvidiaTeslaT4", help="'none' for CPU")
+    ap.add_argument("--account", default=None, help="Kaggle username whose token is .kaggle/<username>_token")
     ap.add_argument("--timeout", type=int, default=None, help="max run time in seconds")
-    ap.add_argument("--max-queue", type=int, default=180,
+    ap.add_argument("--max-queue", type=int, default=120,
                     help="if queued longer than this (s), delete + re-push (Kaggle has no cancel); 0 = never")
     ap.add_argument("--max-requeues", type=int, default=5)
     ap.add_argument("--attach", action="store_true", help="don't push: wait for + download an existing run")
     ap.add_argument("--no-wait", action="store_true", help="push and return immediately")
     ap.add_argument("--poll", type=int, default=30)
     args = ap.parse_args()
+    global ACCOUNT
+    ACCOUNT = args.account
     if not args.commands and not args.attach:
         ap.error("give commands to run, or --attach to an existing run")
 
@@ -177,7 +186,13 @@ def main():
 
     # /kaggle/working/artifacts/* is merged into the local artifacts/ so scripts find it at the usual paths
     with tempfile.TemporaryDirectory() as tmp:
-        kaggle("kernels", "output", ref, "-p", tmp, "-o", check=False)
+        # the download sometimes stops partway without an error; the run log is written last, so retry until it's there
+        for attempt in range(4):
+            kaggle("kernels", "output", ref, "-p", tmp, "-o", check=False)
+            if any(Path(tmp).glob("*.log")):
+                break
+            print(f"download incomplete (no run log yet), retrying ({attempt + 1}/3)")
+            time.sleep(15)
         local = ROOT / "artifacts"
         remote = Path(tmp) / "artifacts"
         if remote.exists():

@@ -37,6 +37,7 @@ class GPTConfig:
     rope_base: float = 10000.0
     n_kv_head: int | None = None  # None -> n_head (plain multi-head attention)
     bias: bool = True
+    scaled_resid_init: bool = True  # GPT-2 §2.3: residual projections start at std 0.02/sqrt(2·n_layer); False = 0.02
 
     def __post_init__(self):
         # None means "derive from the size", so the same flags work at every model size (configs/scaling/ etc.)

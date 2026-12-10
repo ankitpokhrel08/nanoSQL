@@ -45,4 +45,13 @@ EXPERIMENTS = {
     }},
 }
 
+# E6b: why didn't Post-LN at 24 layers / no warmup fail? Remove GPT-2's scaled residual init (blocks no longer start
+# near the identity), then also gradient clipping. Same 1 seed, no warmup, 24 layers.
+EXPERIMENTS["E6b"] = {"seeds": (1337,), "arms": {
+    f"{norm}_wu0_L24_plaininit{'_noclip' if noclip else ''}": dict(
+        prenorm=norm == "pre", warmup_steps=0, n_layer=24, scaled_resid_init=False, log_layer_grad_norms=True,
+        **({"grad_clip": 1e9} if noclip else {}))
+    for noclip in (False, True) for norm in ("post", "pre")
+}}
+
 KEEP = {"baseline/gpt2/s1337", "E5/llama_kv2/s1337"}  # checkpoints kept for local inspection (others deleted)

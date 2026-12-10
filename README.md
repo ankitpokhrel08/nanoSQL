@@ -12,7 +12,7 @@ the right rows.
 |---|---|---|---|---|
 | M1 | GPT-2-style model from scratch | Transformer, GPT-1/2, BPE | **98.6%** valid SQL from an 11.5M model | [report](reports/m1-gpt-from-scratch/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/releases/tag/m1-gpt-from-scratch) |
 | M1.5 | GPT-3 experiments | GPT-3, Chan 2022, Kaplan 2020 | ICL **13% → 99.6%** from bursty data alone; data floor at about 11.5M params | [report](reports/m1.5-gpt3-experiments/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m1.5-gpt3-experiments) |
-| M2 | Modern architecture | pre-norm, RMSNorm, RoPE, SwiGLU, GQA, KV cache | – | in progress |
+| M2 | GPT-2 style → nanoLLaMA | Pre-LN, RMSNorm, SwiGLU, RoPE, GQA, KV cache | ties on loss; reaches the floor **~300 steps sooner**, ICL ~300 steps sooner, **3× smaller** KV cache | [report](reports/m2-nanollama/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m2) |
 
 Planned next: scaling and training recipes → question + schema → SQL (Spider, BIRD) → fine-tuning → RL on
 execution feedback.
@@ -21,7 +21,7 @@ execution feedback.
 
 ```bash
 uv venv && uv pip install -e ".[dev]"     # extras: notebook, wandb
-pytest                                    # 37 tests: attention vs SDPA, causal mask, BPE, init, data, scoring
+pytest                                    # 108 tests: model components vs references, KV cache, BPE, data, M1 regression
 ```
 
 ## Try the M1 model
@@ -60,12 +60,13 @@ python kaggle/run.py --name gpt2-sql \
 ```
 src/nanosql/
   tokenizer/     byte-level BPE
-  model/         GPT (later papers = flags on GPTConfig)
+  model/         one concept per file: config (flags + gpt2/llama presets), attention (MHA/GQA), mlp, swiglu,
+                 rmsnorm, rope, kv_cache, block, gpt
   data/          shop.db, SQL generator, bursty documents
   training/      pretraining loop
   evaluation/    execution-based validity, ICL probe, log-prob scoring
   viz.py         shared plot style
-configs/         pretrain/ · scaling/       one file per experiment
+configs/         pretrain/ · scaling/ · arch/ (M2 ablations)
 scripts/         CLIs: build data, train, evaluate, generate, experiments, plots
 reports/         one write-up per milestone, with its charts
 notebooks/       interactive exploration of a trained model

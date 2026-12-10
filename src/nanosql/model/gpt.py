@@ -55,7 +55,7 @@ class GPT(nn.Module):
         self.apply(self._init_weights)
         # GPT-2 §2.3: every block adds to the residual stream twice (attn + mlp), so the stream's variance grows
         # with depth. Scale the layers that write into it by 1/sqrt(N), N = 2 * n_layer.
-        resid_std = 0.02 / math.sqrt(2 * cfg.n_layer)
+        resid_std = 0.02 / math.sqrt(2 * cfg.n_layer) if cfg.scaled_resid_init else 0.02
         for name, p in self.named_parameters():
             if name.endswith(("attn.out_proj.weight", "mlp.fc2.weight", "mlp.w2.weight")):
                 nn.init.normal_(p, mean=0.0, std=resid_std)

@@ -148,3 +148,9 @@ def test_variant_overfits_one_batch(name):
 def test_no_bias_means_no_bias_anywhere():
     m = GPT(llama())
     assert not [n for n, _ in m.named_parameters() if n.endswith("bias")]
+
+
+def test_scaled_resid_init_flag():
+    torch.manual_seed(0)
+    plain = GPT(GPTConfig(n_layer=24, scaled_resid_init=False))
+    assert abs(plain.blocks[0].mlp.fc2.weight.std().item() - 0.02) < 0.002  # not divided by sqrt(48)
