@@ -9,15 +9,17 @@ off. All M3 data, templates and splits stay frozen.
 
 ## Predictions (written before running)
 
-Ankit asked Claude to make them. The ceiling estimate is **not blind**: Claude assigned the tags, so it effectively
-knows the count. The three Qwen predictions are blind.
+Ankit asked Claude to make them. The test set changed mid-way: Ankit replaced his 200 v1 questions with 100 simpler,
+graded ones (v2), so the predictions below are for v2 and were written before any model was scored on it. The
+ceiling estimate is **not blind** (Claude assigned the tags); the Qwen predictions are blind.
 
 | question | prediction (Claude) | reasoning |
 |---|---|---|
-| share of `wording` questions in the 176 (the ceiling) | ~19% *(not blind)* | most questions need SQL shapes the 41 templates never teach |
-| Qwen few-shot on the 176 | ~12% | Qwen saw SQL in pretraining, but it is a 0.5B base model, and the grader is strict (exact column list) |
+| share of `wording` questions in the 100 (the ceiling) | ~45% *(not blind)* | v2 is much closer to the templates than v1 (19%) |
+| best M3 model on the 100 | ~25% | about half the `wording` questions, as on v1 (52%), plus near zero elsewhere |
+| Qwen few-shot on the 100 | ~30% | Qwen saw SQL in pretraining; simple single-table SQL should mostly work with 3 examples |
 | Qwen + LoRA on unseen wording | ~75% | real English should carry a new phrasing to the right template |
-| Qwen + LoRA on the 176 | ~17% | capped near the ceiling: fine-tuning on templates pulls it towards template SQL, so its own SQL knowledge helps only a little |
+| Qwen + LoRA on the 100 | ~45% | near the ceiling; LoRA on templates pulls it towards template SQL |
 
 ## Step A: ceiling analysis of test-human (no GPU)
 

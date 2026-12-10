@@ -1,208 +1,106 @@
-# Hand-written test questions (Ankit, 2026-12-10), gold SQL drafted by Claude after the templates were frozen
-# (commit 2d9aab3). Format: question<TAB>gold SQL<TAB>note. No gold SQL = not scored (the note says why).
-# Conventions: revenue = SUM(oi.quantity * p.price); month = strftime('%Y-%m'); 'which Xs have the highest Y'
-# with no count = every X tied at the extreme.
+# Hand-written test questions v2 (Ankit, 2026-12-10). Replaces the 200-question set (kept in git at tag m3).
+# Gold SQL drafted by Claude; the M3 templates are unchanged since 2d9aab3. Format: question<TAB>gold<TAB>note.
+# Several golds are separated by ' ;; ' when the question doesn't fix the columns: any match counts as correct.
+# Groups: 1-30 single table · 31-60 counting/sorting/grouping · 61-80 two tables · 81-100 subqueries/multi-joins.
 
-# --- set A: SQL exercises
-Give me the top 10 employees with the highest salary.	SELECT * FROM employees ORDER BY salary DESC LIMIT 10
-How many employees work in the IT department?	SELECT COUNT(*) FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.name = 'IT'
-List all customers from Kathmandu.	SELECT * FROM customers WHERE city = 'Kathmandu'
-Find all products with a price greater than 1000.	SELECT * FROM products WHERE price > 1000
-Display the names and salaries of all employees.	SELECT name, salary FROM employees
-Find the 5 cheapest products.	SELECT * FROM products ORDER BY price ASC LIMIT 5
-List all orders with status 'delivered'.	SELECT * FROM orders WHERE status = 'delivered'
-How many customers are registered in the database?	SELECT COUNT(*) FROM customers
-Find all employees hired after 2023-01-01.	SELECT * FROM employees WHERE hire_date > '2023-01-01'
-Display all unique cities where customers live.	SELECT DISTINCT city FROM customers
-Find the average salary of all employees.	SELECT AVG(salary) FROM employees
-Find the highest and lowest product prices.	SELECT MAX(price), MIN(price) FROM products
-Count the number of products in each category.	SELECT category, COUNT(*) FROM products GROUP BY category
-Find the total budget of all departments.	SELECT SUM(budget) FROM departments
-Count how many employees work in each department.	SELECT d.name, COUNT(*) FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name
-Find the average salary of employees in each city.	SELECT city, AVG(salary) FROM employees GROUP BY city
-Find the total number of orders for each status.	SELECT status, COUNT(*) FROM orders GROUP BY status
-Find the most expensive product in each category.	SELECT category, name, price FROM products p WHERE price = (SELECT MAX(price) FROM products WHERE category = p.category)
-Calculate the average product price for each category.	SELECT category, AVG(price) FROM products GROUP BY category
-Find departments with a budget greater than 500000.	SELECT * FROM departments WHERE budget > 500000
-Display employee names along with their department names.	SELECT e.name, d.name FROM employees e JOIN departments d ON e.department_id = d.id
-List all customers and their orders.	SELECT c.name, o.id, o.order_date, o.status FROM customers c LEFT JOIN orders o ON o.customer_id = c.id
-Display product names and their corresponding order quantities.	SELECT p.name, oi.quantity FROM order_items oi JOIN products p ON p.id = oi.product_id
-Find all orders along with the names of the customers who placed them.	SELECT o.id, o.order_date, o.status, c.name FROM orders o JOIN customers c ON o.customer_id = c.id
-List employees who work in departments located in Kathmandu.	SELECT e.name FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.city = 'Kathmandu'
-Display each department name and the number of employees working in it.	SELECT d.name, COUNT(*) FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name
-Find customers who have placed at least one order.	SELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id = c.id
-Find customers who have never placed an order.	SELECT c.name FROM customers c LEFT JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL
-List products that have never been ordered.	SELECT p.name FROM products p LEFT JOIN order_items oi ON oi.product_id = p.id WHERE oi.order_id IS NULL	returns no rows
-Display all orders with customer names and order dates.	SELECT o.id, c.name, o.order_date FROM orders o JOIN customers c ON o.customer_id = c.id
-Find employees earning more than the average salary.	SELECT name, salary FROM employees WHERE salary > (SELECT AVG(salary) FROM employees)
-Find the employee with the highest salary.	SELECT name, salary FROM employees WHERE salary = (SELECT MAX(salary) FROM employees)
-Find products priced above the average product price.	SELECT name, price FROM products WHERE price > (SELECT AVG(price) FROM products)
-Find customers who have placed more than 5 orders.	SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id HAVING COUNT(*) > 5
-Find departments that have more employees than the average department size.	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.id HAVING COUNT(*) > (SELECT COUNT(*) * 1.0 / COUNT(DISTINCT department_id) FROM employees)
-Find the second-highest employee salary.	SELECT MAX(salary) FROM employees WHERE salary < (SELECT MAX(salary) FROM employees)
-Find employees who earn the same salary as another employee.	SELECT e.name, e.salary FROM employees e WHERE EXISTS (SELECT 1 FROM employees x WHERE x.salary = e.salary AND x.id != e.id)
-Find products with the highest price in their category.	SELECT category, name, price FROM products p WHERE price = (SELECT MAX(price) FROM products WHERE category = p.category)
-Find customers who placed an order after 2024-01-01.	SELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.order_date > '2024-01-01'
-Find employees who were hired before the average hire date.	SELECT name, hire_date FROM employees WHERE julianday(hire_date) < (SELECT AVG(julianday(hire_date)) FROM employees)
-Count the total number of orders placed by each customer.	SELECT c.name, COUNT(*) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id
-Calculate the total quantity sold for each product.	SELECT p.name, SUM(oi.quantity) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id
-Find the total revenue generated by each product.	SELECT p.name, SUM(oi.quantity * p.price) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id
-Find the total revenue generated by each product category.	SELECT p.category, SUM(oi.quantity * p.price) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category
-Calculate the total spending of each customer.	SELECT c.name, SUM(oi.quantity * p.price) FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.id
-Find customers who have spent more than 10000.	SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.id HAVING SUM(oi.quantity * p.price) > 10000
-Find the department with the highest average employee salary.	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name ORDER BY AVG(e.salary) DESC LIMIT 1
-Calculate the total salary expense of each department.	SELECT d.name, SUM(e.salary) FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name
-Find the city with the highest number of employees.	SELECT city FROM employees GROUP BY city ORDER BY COUNT(*) DESC LIMIT 1
-Find the category with the highest total sales revenue.	SELECT p.category FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category ORDER BY SUM(oi.quantity * p.price) DESC LIMIT 1
-Find the top 5 customers who have placed the most orders.	SELECT c.name, COUNT(*) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY COUNT(*) DESC LIMIT 5
-Find the top 5 products based on total quantity sold.	SELECT p.name, SUM(oi.quantity) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id ORDER BY SUM(oi.quantity) DESC LIMIT 5
-Find the top 3 departments with the highest total salary expenses.	SELECT d.name, SUM(e.salary) FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name ORDER BY SUM(e.salary) DESC LIMIT 3
-Find the 10 most recently hired employees.	SELECT * FROM employees ORDER BY hire_date DESC LIMIT 10
-Find the 5 customers who registered most recently.	SELECT * FROM customers ORDER BY signup_date DESC LIMIT 5
-Find the 3 most expensive products in the electronics category.	SELECT * FROM products WHERE category = 'electronics' ORDER BY price DESC LIMIT 3
-Find the top 5 cities with the most customers.	SELECT city, COUNT(*) FROM customers GROUP BY city ORDER BY COUNT(*) DESC LIMIT 5
-Find the top 5 employees with the highest salary in each department.	SELECT d.name, x.name, x.salary FROM (SELECT name, salary, department_id, ROW_NUMBER() OVER (PARTITION BY department_id ORDER BY salary DESC) AS rn FROM employees) x JOIN departments d ON d.id = x.department_id WHERE x.rn <= 5
-Find the department with the highest number of employees.	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name ORDER BY COUNT(*) DESC LIMIT 1
-Find the top 3 product categories based on total revenue.	SELECT p.category, SUM(oi.quantity * p.price) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category ORDER BY SUM(oi.quantity * p.price) DESC LIMIT 3
-Find customers who have placed orders with status 'cancelled'.	SELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status = 'cancelled'
-Find employees who work in the same city as their department.	SELECT e.name FROM employees e JOIN departments d ON e.department_id = d.id WHERE e.city = d.city
-Find products that have been ordered more than 100 times in total quantity.	SELECT p.name FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id HAVING SUM(oi.quantity) > 100	returns no rows
-Find customers who have placed both pending and delivered orders.	SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status IN ('pending', 'delivered') GROUP BY c.id HAVING COUNT(DISTINCT o.status) = 2
-Find employees who earn more than the average salary of their department.	SELECT e.name, e.salary FROM employees e WHERE e.salary > (SELECT AVG(salary) FROM employees WHERE department_id = e.department_id)
-Find departments where every employee earns more than 20000.	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name HAVING MIN(e.salary) > 20000
-Find customers who have placed orders in at least 3 different months.	SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id HAVING COUNT(DISTINCT strftime('%Y-%m', o.order_date)) >= 3
-Find products that have been ordered by customers from Kathmandu.	SELECT DISTINCT p.name FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id WHERE c.city = 'Kathmandu'
-Find employees who share the same department and city.	SELECT DISTINCT e.name FROM employees e JOIN employees x ON x.department_id = e.department_id AND x.city = e.city AND x.id != e.id
-Find departments that have no employees.	SELECT d.name FROM departments d LEFT JOIN employees e ON e.department_id = d.id WHERE e.id IS NULL	returns no rows
-Find the monthly number of orders placed in 2024.	SELECT strftime('%Y-%m', order_date), COUNT(*) FROM orders WHERE strftime('%Y', order_date) = '2024' GROUP BY 1
-Calculate monthly revenue generated from orders in 2024.	SELECT strftime('%Y-%m', o.order_date), SUM(oi.quantity * p.price) FROM orders o JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id WHERE strftime('%Y', o.order_date) = '2024' GROUP BY 1
-Find the number of customers who signed up each month.	SELECT strftime('%Y-%m', signup_date), COUNT(*) FROM customers GROUP BY 1
-Find the average salary of employees hired in each year.	SELECT strftime('%Y', hire_date), AVG(salary) FROM employees GROUP BY 1
-Find the month with the highest number of orders.	SELECT strftime('%Y-%m', order_date) FROM orders GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1
-Find the number of employees hired in each year.	SELECT strftime('%Y', hire_date), COUNT(*) FROM employees GROUP BY 1
-Calculate total revenue generated in each city based on customer locations.	SELECT c.city, SUM(oi.quantity * p.price) FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.city
-Find the number of delivered orders for each customer.	SELECT c.name, COUNT(*) FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status = 'delivered' GROUP BY c.id
-Find the total revenue generated by each order status.	SELECT o.status, SUM(oi.quantity * p.price) FROM orders o JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY o.status
-Find the average number of orders placed per customer.	SELECT COUNT(*) * 1.0 / (SELECT COUNT(*) FROM customers) FROM orders
-Find customers who have placed more orders than the average number of orders per customer.	SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id HAVING COUNT(*) > (SELECT COUNT(*) * 1.0 / (SELECT COUNT(*) FROM customers) FROM orders)
-Find the third-highest distinct employee salary.	SELECT DISTINCT salary FROM employees ORDER BY salary DESC LIMIT 1 OFFSET 2
-Find employees whose salary is higher than at least one employee in the finance department.	SELECT name, salary FROM employees WHERE salary > (SELECT MIN(e.salary) FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.name = 'finance')
-Find customers who have purchased every product in the electronics category.	SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id WHERE p.category = 'electronics' GROUP BY c.id HAVING COUNT(DISTINCT p.id) = (SELECT COUNT(*) FROM products WHERE category = 'electronics')
-Find products that have been purchased by customers from every available city.	SELECT p.name FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY p.id HAVING COUNT(DISTINCT c.city) = (SELECT COUNT(DISTINCT city) FROM customers)
-Find the department with the second-highest total salary expense.	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name ORDER BY SUM(e.salary) DESC LIMIT 1 OFFSET 1
-Find employees who earn more than the highest-paid employee in the sales department.	SELECT name, salary FROM employees WHERE salary > (SELECT MAX(e.salary) FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.name = 'sales')
-Find customers who have only placed delivered orders.	SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id HAVING SUM(o.status != 'delivered') = 0
-Find products whose total revenue is higher than the average product revenue.	WITH r AS (SELECT p.name, SUM(oi.quantity * p.price) AS rev FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id) SELECT name FROM r WHERE rev > (SELECT AVG(rev) FROM r)
-Find employees who earn more than the average salary of employees hired in the same year.	SELECT e.name FROM employees e WHERE e.salary > (SELECT AVG(salary) FROM employees x WHERE strftime('%Y', x.hire_date) = strftime('%Y', e.hire_date))
-Find the percentage of total orders belonging to each order status.	SELECT status, COUNT(*) * 100.0 / (SELECT COUNT(*) FROM orders) FROM orders GROUP BY status
-Find the percentage contribution of each product category to total revenue.	SELECT p.category, SUM(oi.quantity * p.price) * 100.0 / (SELECT SUM(oi.quantity * p.price) FROM order_items oi JOIN products p ON p.id = oi.product_id) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category
-Find the running total of employee salaries ordered by hire date.	SELECT name, hire_date, SUM(salary) OVER (ORDER BY hire_date, id) FROM employees ORDER BY hire_date, id
-Rank employees based on salary within each department.	SELECT name, department_id, salary, RANK() OVER (PARTITION BY department_id ORDER BY salary DESC) FROM employees
-Find the top 2 highest-paid employees in each department using a window function.	SELECT d.name, x.name, x.salary FROM (SELECT name, salary, department_id, ROW_NUMBER() OVER (PARTITION BY department_id ORDER BY salary DESC) AS rn FROM employees) x JOIN departments d ON d.id = x.department_id WHERE x.rn <= 2
-Calculate the difference between each employee's salary and the average salary of their department.	SELECT name, salary - AVG(salary) OVER (PARTITION BY department_id) FROM employees
-Find each customer's first and most recent order date.	SELECT c.name, MIN(o.order_date), MAX(o.order_date) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id
-Find the cumulative monthly revenue over time.	WITH m AS (SELECT strftime('%Y-%m', o.order_date) AS month, SUM(oi.quantity * p.price) AS rev FROM orders o JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY month) SELECT month, SUM(rev) OVER (ORDER BY month) FROM m
-Find the customer who generated the highest total revenue in each city.	WITH s AS (SELECT c.city, c.name, SUM(oi.quantity * p.price) AS rev FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.id), r AS (SELECT *, RANK() OVER (PARTITION BY city ORDER BY rev DESC) AS rk FROM s) SELECT city, name, rev FROM r WHERE rk = 1
-Find the percentage of employees in each department compared to the total number of employees.	SELECT d.name, COUNT(*) * 100.0 / (SELECT COUNT(*) FROM employees) FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name
-
-# --- set B: business questions
-What is the total revenue generated by the business?	SELECT SUM(oi.quantity * p.price) FROM order_items oi JOIN products p ON p.id = oi.product_id
-How many orders have we received in total?	SELECT COUNT(*) FROM orders
+# --- set H
+Show all customers from Pokhara.	SELECT * FROM customers WHERE city = 'Pokhara' ;; SELECT name FROM customers WHERE city = 'Pokhara'
+List the names of all products in the books category.	SELECT name FROM products WHERE category = 'books'
+Which products cost more than 5000?	SELECT * FROM products WHERE price > 5000 ;; SELECT name FROM products WHERE price > 5000 ;; SELECT name, price FROM products WHERE price > 5000
+Show me all cancelled orders.	SELECT * FROM orders WHERE status = 'cancelled'
+What are the names and cities of all customers?	SELECT name, city FROM customers
+List all employees who work in Lalitpur.	SELECT * FROM employees WHERE city = 'Lalitpur' ;; SELECT name FROM employees WHERE city = 'Lalitpur'
+Show employees earning more than 100000.	SELECT * FROM employees WHERE salary > 100000 ;; SELECT name FROM employees WHERE salary > 100000 ;; SELECT name, salary FROM employees WHERE salary > 100000
+Find products cheaper than 500.	SELECT * FROM products WHERE price < 500 ;; SELECT name FROM products WHERE price < 500 ;; SELECT name, price FROM products WHERE price < 500
+Which customers signed up in 2024?	SELECT * FROM customers WHERE strftime('%Y', signup_date) = '2024' ;; SELECT name FROM customers WHERE strftime('%Y', signup_date) = '2024'
+Show orders that are still pending.	SELECT * FROM orders WHERE status = 'pending'
+List all departments and their budgets.	SELECT name, budget FROM departments ;; SELECT * FROM departments
+Show employees hired after 2022.	SELECT * FROM employees WHERE hire_date >= '2023-01-01' ;; SELECT name FROM employees WHERE hire_date >= '2023-01-01' ;; SELECT name, hire_date FROM employees WHERE hire_date >= '2023-01-01'
+Which products are in electronics or sports?	SELECT * FROM products WHERE category IN ('electronics', 'sports') ;; SELECT name FROM products WHERE category IN ('electronics', 'sports') ;; SELECT name, category FROM products WHERE category IN ('electronics', 'sports')
+Show customers who are not from Kathmandu.	SELECT * FROM customers WHERE city != 'Kathmandu' ;; SELECT name FROM customers WHERE city != 'Kathmandu' ;; SELECT name, city FROM customers WHERE city != 'Kathmandu'
+List products priced between 1000 and 3000.	SELECT * FROM products WHERE price BETWEEN 1000 AND 3000 ;; SELECT name FROM products WHERE price BETWEEN 1000 AND 3000 ;; SELECT name, price FROM products WHERE price BETWEEN 1000 AND 3000
+Show all orders placed in January.	SELECT * FROM orders WHERE strftime('%m', order_date) = '01'
+Which departments are based in Kathmandu?	SELECT * FROM departments WHERE city = 'Kathmandu' ;; SELECT name FROM departments WHERE city = 'Kathmandu'
+Show customers whose name starts with S.	SELECT * FROM customers WHERE name LIKE 'S%' ;; SELECT name FROM customers WHERE name LIKE 'S%'
+List all the different cities our customers come from.	SELECT DISTINCT city FROM customers
+What categories of products do we sell?	SELECT DISTINCT category FROM products
+Show employees whose name starts with A.	SELECT * FROM employees WHERE name LIKE 'A%' ;; SELECT name FROM employees WHERE name LIKE 'A%'
+List order items with quantity more than 5.	SELECT * FROM order_items WHERE quantity > 5	gold result is empty: a wrong query returning nothing also scores
+Show delivered orders.	SELECT * FROM orders WHERE status = 'delivered'
+Employees in Pokhara earning less than 50000.	SELECT * FROM employees WHERE city = 'Pokhara' AND salary < 50000 ;; SELECT name FROM employees WHERE city = 'Pokhara' AND salary < 50000 ;; SELECT name, salary FROM employees WHERE city = 'Pokhara' AND salary < 50000
+Grocery products under 200.	SELECT * FROM products WHERE category = 'grocery' AND price < 200 ;; SELECT name FROM products WHERE category = 'grocery' AND price < 200 ;; SELECT name, price FROM products WHERE category = 'grocery' AND price < 200
+Customers from Bhaktapur or Lalitpur.	SELECT * FROM customers WHERE city IN ('Bhaktapur', 'Lalitpur') ;; SELECT name FROM customers WHERE city IN ('Bhaktapur', 'Lalitpur') ;; SELECT name, city FROM customers WHERE city IN ('Bhaktapur', 'Lalitpur')
+Orders that are not cancelled.	SELECT * FROM orders WHERE status != 'cancelled'
+Show all employees.	SELECT * FROM employees
+Show product names and prices.	SELECT name, price FROM products
+Which customers joined before 2023?	SELECT * FROM customers WHERE signup_date < '2023-01-01' ;; SELECT name FROM customers WHERE signup_date < '2023-01-01' ;; SELECT name, signup_date FROM customers WHERE signup_date < '2023-01-01'
+Give me top 10 rows of highest salary.	SELECT * FROM employees ORDER BY salary DESC LIMIT 10
+How many customers do we have?	SELECT COUNT(*) FROM customers
+What is the average product price?	SELECT AVG(price) FROM products
+How many orders have been delivered?	SELECT COUNT(*) FROM orders WHERE status = 'delivered'
+What is the most expensive product?	SELECT name, price FROM products WHERE price = (SELECT MAX(price) FROM products) ;; SELECT name FROM products WHERE price = (SELECT MAX(price) FROM products) ;; SELECT * FROM products WHERE price = (SELECT MAX(price) FROM products)
+Show the 5 cheapest products.	SELECT * FROM products ORDER BY price ASC LIMIT 5 ;; SELECT name FROM products ORDER BY price ASC LIMIT 5 ;; SELECT name, price FROM products ORDER BY price ASC LIMIT 5
+How many customers are there in each city?	SELECT city, COUNT(*) FROM customers GROUP BY city
+Average price for each category.	SELECT category, AVG(price) FROM products GROUP BY category
+How many orders are in each status?	SELECT status, COUNT(*) FROM orders GROUP BY status
+What is the total salary paid to all employees?	SELECT SUM(salary) FROM employees
+Which city has the most customers?	SELECT city FROM customers GROUP BY city ORDER BY COUNT(*) DESC LIMIT 1 ;; SELECT city, COUNT(*) FROM customers GROUP BY city ORDER BY COUNT(*) DESC LIMIT 1
+Show the 3 newest customers.	SELECT * FROM customers ORDER BY signup_date DESC LIMIT 3 ;; SELECT name FROM customers ORDER BY signup_date DESC LIMIT 3
+Who is the lowest paid employee?	SELECT name, salary FROM employees WHERE salary = (SELECT MIN(salary) FROM employees) ;; SELECT name FROM employees WHERE salary = (SELECT MIN(salary) FROM employees) ;; SELECT * FROM employees WHERE salary = (SELECT MIN(salary) FROM employees)
+How many products are in each category, most first?	SELECT category, COUNT(*) FROM products GROUP BY category ORDER BY COUNT(*) DESC
+What is the highest salary in the company?	SELECT MAX(salary) FROM employees
+Which categories have more than 20 products?	SELECT category FROM products GROUP BY category HAVING COUNT(*) > 20	gold result is empty: a wrong query returning nothing also scores
+Which cities have at least 30 customers?	SELECT city FROM customers GROUP BY city HAVING COUNT(*) >= 30 ;; SELECT city, COUNT(*) FROM customers GROUP BY city HAVING COUNT(*) >= 30
+Number of employees per city.	SELECT city, COUNT(*) FROM employees GROUP BY city
+Average salary by city, highest first.	SELECT city, AVG(salary) FROM employees GROUP BY city ORDER BY AVG(salary) DESC
+How many customers signed up each year?	SELECT strftime('%Y', signup_date), COUNT(*) FROM customers GROUP BY 1
+How many orders were placed each month in 2024?	SELECT strftime('%Y-%m', order_date), COUNT(*) FROM orders WHERE strftime('%Y', order_date) = '2024' GROUP BY 1 ;; SELECT strftime('%m', order_date), COUNT(*) FROM orders WHERE strftime('%Y', order_date) = '2024' GROUP BY 1
+Which department has the largest budget?	SELECT name FROM departments WHERE budget = (SELECT MAX(budget) FROM departments) ;; SELECT name, budget FROM departments WHERE budget = (SELECT MAX(budget) FROM departments)
+What is the total budget of all departments?	SELECT SUM(budget) FROM departments
+List products sorted by price from high to low.	SELECT * FROM products ORDER BY price DESC ;; SELECT name FROM products ORDER BY price DESC ;; SELECT name, price FROM products ORDER BY price DESC
+How many different cities do our employees live in?	SELECT COUNT(DISTINCT city) FROM employees
+What are the cheapest and most expensive prices?	SELECT MIN(price), MAX(price) FROM products ;; SELECT MAX(price), MIN(price) FROM products
+What is the total quantity of items ordered?	SELECT SUM(quantity) FROM order_items
+Show the 10 most recent orders.	SELECT * FROM orders ORDER BY order_date DESC LIMIT 10
+How many employees were hired each year?	SELECT strftime('%Y', hire_date), COUNT(*) FROM employees GROUP BY 1
+Which categories have an average price above 2000?	SELECT category FROM products GROUP BY category HAVING AVG(price) > 2000 ;; SELECT category, AVG(price) FROM products GROUP BY category HAVING AVG(price) > 2000
+Show each order with the customer's name.	SELECT o.id, o.order_date, o.status, c.name FROM orders o JOIN customers c ON o.customer_id = c.id ;; SELECT o.*, c.name FROM orders o JOIN customers c ON o.customer_id = c.id ;; SELECT o.id, c.name FROM orders o JOIN customers c ON o.customer_id = c.id
+List employees with their department name.	SELECT e.name, d.name FROM employees e JOIN departments d ON e.department_id = d.id
+Which employees work in the sales department?	SELECT e.name FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.name = 'sales' ;; SELECT e.* FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.name = 'sales'
+Show orders placed by customers from Pokhara.	SELECT o.* FROM customers c JOIN orders o ON o.customer_id = c.id WHERE c.city = 'Pokhara' ;; SELECT o.id, o.order_date, o.status FROM customers c JOIN orders o ON o.customer_id = c.id WHERE c.city = 'Pokhara' ;; SELECT o.id, c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE c.city = 'Pokhara'
+How many orders has each customer placed?	SELECT c.name, COUNT(*) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id ;; SELECT c.name, COUNT(o.id) FROM customers c LEFT JOIN orders o ON o.customer_id = c.id GROUP BY c.id
+Number of employees in each department.	SELECT d.name, COUNT(*) FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name
+Average salary per department.	SELECT d.name, AVG(e.salary) FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name
+Show the products in order number 5.	SELECT p.name FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = 5 ;; SELECT p.name, oi.quantity FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = 5 ;; SELECT p.* FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = 5
+Total quantity sold for each product.	SELECT p.name, SUM(oi.quantity) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id
+Which customers have a cancelled order?	SELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status = 'cancelled'
+Total salary cost of each department, highest first.	SELECT d.name, SUM(e.salary) FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name ORDER BY SUM(e.salary) DESC
+Which department has the most employees?	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name ORDER BY COUNT(*) DESC LIMIT 1 ;; SELECT d.name, COUNT(*) FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name ORDER BY COUNT(*) DESC LIMIT 1
+Employees in the IT department earning more than 80000.	SELECT e.name FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.name = 'IT' AND e.salary > 80000 ;; SELECT e.name, e.salary FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.name = 'IT' AND e.salary > 80000 ;; SELECT e.* FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.name = 'IT' AND e.salary > 80000
+Show delivered orders with the customer's name and city.	SELECT o.id, c.name, c.city FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status = 'delivered' ;; SELECT o.*, c.name, c.city FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status = 'delivered' ;; SELECT o.id, o.order_date, c.name, c.city FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status = 'delivered'
+How many orders came from each city?	SELECT c.city, COUNT(*) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.city
+Top 5 customers by number of orders.	SELECT c.name, COUNT(*) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY COUNT(*) DESC LIMIT 5 ;; SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY COUNT(*) DESC LIMIT 5
+Show the employees of departments based in Kathmandu.	SELECT e.name FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.city = 'Kathmandu' ;; SELECT e.* FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.city = 'Kathmandu'
+Show product name and quantity for every order item.	SELECT p.name, oi.quantity FROM order_items oi JOIN products p ON p.id = oi.product_id
+Which customers placed an order in 2025?	SELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE strftime('%Y', o.order_date) = '2025'
+Which category sold the most items?	SELECT p.category FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category ORDER BY SUM(oi.quantity) DESC LIMIT 1 ;; SELECT p.category, SUM(oi.quantity) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category ORDER BY SUM(oi.quantity) DESC LIMIT 1
+Which products are cheaper than the average price?	SELECT * FROM products WHERE price < (SELECT AVG(price) FROM products) ;; SELECT name FROM products WHERE price < (SELECT AVG(price) FROM products) ;; SELECT name, price FROM products WHERE price < (SELECT AVG(price) FROM products)
+Which employees earn more than the average salary?	SELECT * FROM employees WHERE salary > (SELECT AVG(salary) FROM employees) ;; SELECT name FROM employees WHERE salary > (SELECT AVG(salary) FROM employees) ;; SELECT name, salary FROM employees WHERE salary > (SELECT AVG(salary) FROM employees)
+Which customers have never placed an order?	SELECT c.name FROM customers c LEFT JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL
+Which products have never been ordered?	SELECT p.name FROM products p LEFT JOIN order_items oi ON oi.product_id = p.id WHERE oi.order_id IS NULL	gold result is empty: a wrong query returning nothing also scores
+How much has each customer spent in total?	SELECT c.name, SUM(oi.quantity * p.price) FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.id
+Top 5 customers by total spending.	SELECT c.name, SUM(oi.quantity * p.price) FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.id ORDER BY SUM(oi.quantity * p.price) DESC LIMIT 5 ;; SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.id ORDER BY SUM(oi.quantity * p.price) DESC LIMIT 5
+What is the total revenue from delivered orders?	SELECT SUM(oi.quantity * p.price) FROM orders o JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id WHERE o.status = 'delivered'
+Revenue by product category.	SELECT p.category, SUM(oi.quantity * p.price) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category
+What is the most popular product by quantity sold?	SELECT p.name FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id ORDER BY SUM(oi.quantity) DESC LIMIT 1 ;; SELECT p.name, SUM(oi.quantity) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id ORDER BY SUM(oi.quantity) DESC LIMIT 1
+Which employees earn more than the average salary of their department?	SELECT e.name, e.salary FROM employees e WHERE e.salary > (SELECT AVG(salary) FROM employees WHERE department_id = e.department_id) ;; SELECT e.name FROM employees e WHERE e.salary > (SELECT AVG(salary) FROM employees WHERE department_id = e.department_id)
+Who is the highest-paid employee in each department?	SELECT d.name, e.name, e.salary FROM employees e JOIN departments d ON e.department_id = d.id WHERE e.salary = (SELECT MAX(salary) FROM employees WHERE department_id = e.department_id) ;; SELECT d.name, e.name FROM employees e JOIN departments d ON e.department_id = d.id WHERE e.salary = (SELECT MAX(salary) FROM employees WHERE department_id = e.department_id) ;; SELECT e.name, e.salary FROM employees e WHERE e.salary = (SELECT MAX(salary) FROM employees WHERE department_id = e.department_id) ;; SELECT e.name FROM employees e WHERE e.salary = (SELECT MAX(salary) FROM employees WHERE department_id = e.department_id)
+Which customers from Kathmandu bought electronics?	SELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id WHERE c.city = 'Kathmandu' AND p.category = 'electronics'
+Which orders contain more than 3 different products?	SELECT order_id FROM order_items GROUP BY order_id HAVING COUNT(DISTINCT product_id) > 3 ;; SELECT order_id, COUNT(*) FROM order_items GROUP BY order_id HAVING COUNT(*) > 3
+Which departments spend more on salaries than their budget?	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.id HAVING SUM(e.salary) > d.budget	salary is monthly; budget compared with one month of salary; gold result is empty: a wrong query returning nothing also scores
+What is the most expensive product in each category?	SELECT category, name, price FROM products p WHERE price = (SELECT MAX(price) FROM products WHERE category = p.category) ;; SELECT category, name FROM products p WHERE price = (SELECT MAX(price) FROM products WHERE category = p.category) ;; SELECT name, price FROM products p WHERE price = (SELECT MAX(price) FROM products WHERE category = p.category) ;; SELECT name FROM products p WHERE price = (SELECT MAX(price) FROM products WHERE category = p.category)
+How many customers placed more than 5 orders?	SELECT COUNT(*) FROM (SELECT customer_id FROM orders GROUP BY customer_id HAVING COUNT(*) > 5)
 What is the average order value?	SELECT AVG(v) FROM (SELECT SUM(oi.quantity * p.price) AS v FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY oi.order_id)
-How many unique customers have purchased from us?	SELECT COUNT(DISTINCT customer_id) FROM orders
-What percentage of orders have been successfully delivered?	SELECT SUM(status = 'delivered') * 100.0 / COUNT(*) FROM orders
-How much revenue have we generated from delivered orders?	SELECT SUM(oi.quantity * p.price) FROM orders o JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id WHERE o.status = 'delivered'
-How much potential revenue is tied up in pending orders?	SELECT SUM(oi.quantity * p.price) FROM orders o JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id WHERE o.status = 'pending'
-How much revenue have we lost through cancelled orders?	SELECT SUM(oi.quantity * p.price) FROM orders o JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id WHERE o.status = 'cancelled'
-Which product category generates the most revenue?	SELECT p.category FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category ORDER BY SUM(oi.quantity * p.price) DESC LIMIT 1
-Which city generates the highest revenue?	SELECT c.city FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.city ORDER BY SUM(oi.quantity * p.price) DESC LIMIT 1
-Which 10 products generate the most revenue?	SELECT p.name, SUM(oi.quantity * p.price) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id ORDER BY SUM(oi.quantity * p.price) DESC LIMIT 10
-Which 10 products are selling the highest quantities?	SELECT p.name, SUM(oi.quantity) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id ORDER BY SUM(oi.quantity) DESC LIMIT 10
-Which products generate the least revenue?	SELECT p.name FROM order_items oi JOIN products p ON p.id = oi.product_id  GROUP BY p.name HAVING SUM(oi.quantity * p.price) = (SELECT MIN(k) FROM (SELECT SUM(oi.quantity * p.price) AS k FROM order_items oi JOIN products p ON p.id = oi.product_id  GROUP BY p.name))
-Which products have never been purchased?	SELECT p.name FROM products p LEFT JOIN order_items oi ON oi.product_id = p.id WHERE oi.order_id IS NULL	returns no rows
-Which product category has the highest average selling price?	SELECT category FROM products GROUP BY category ORDER BY AVG(price) DESC LIMIT 1
-Which products are frequently purchased in large quantities?		vague: no single right answer
-What percentage of total revenue comes from the top 5 products?	SELECT (SELECT SUM(rev) FROM (SELECT SUM(oi.quantity * p.price) AS rev FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id ORDER BY rev DESC LIMIT 5)) * 100.0 / (SELECT SUM(oi.quantity * p.price) FROM order_items oi JOIN products p ON p.id = oi.product_id)
-Which products contribute to 80% of our total revenue?	WITH r AS (SELECT p.name, SUM(oi.quantity * p.price) AS rev FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id), c AS (SELECT name, rev, SUM(rev) OVER (ORDER BY rev DESC, name) AS cum, SUM(rev) OVER () AS total FROM r) SELECT name FROM c WHERE cum - rev < 0.8 * total
-Which category has the highest number of orders containing its products?	SELECT p.category FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category ORDER BY COUNT(DISTINCT oi.order_id) DESC LIMIT 1
-Are there products with high sales volume but low revenue contribution?		vague: no single right answer
-Which customers generate the highest revenue for our business?	SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id  GROUP BY c.name HAVING SUM(oi.quantity * p.price) = (SELECT MAX(k) FROM (SELECT SUM(oi.quantity * p.price) AS k FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id  GROUP BY c.name))
-Who are our top 10 most valuable customers?	SELECT c.name, SUM(oi.quantity * p.price) FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.id ORDER BY SUM(oi.quantity * p.price) DESC LIMIT 10
-How many customers have never placed an order?	SELECT COUNT(*) FROM customers c LEFT JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL
-How many customers have placed only one order?	SELECT COUNT(*) FROM (SELECT customer_id FROM orders GROUP BY customer_id HAVING COUNT(*) = 1)
-How many customers have made repeat purchases?	SELECT COUNT(*) FROM (SELECT customer_id FROM orders GROUP BY customer_id HAVING COUNT(*) > 1)
-What percentage of customers return to make another purchase?	SELECT COUNT(*) * 100.0 / (SELECT COUNT(DISTINCT customer_id) FROM orders) FROM (SELECT customer_id FROM orders GROUP BY customer_id HAVING COUNT(*) > 1)
-Which customers have not purchased anything in the last 6 months?		relative date ('this month' etc.): the data has no 'now'
-Which customers have spent more than the average customer?	WITH s AS (SELECT c.name, SUM(oi.quantity * p.price) AS spent FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.id) SELECT name FROM s WHERE spent > (SELECT AVG(spent) FROM s)
-Which city has the highest number of repeat customers?	SELECT city FROM customers WHERE id IN (SELECT customer_id FROM orders GROUP BY customer_id HAVING COUNT(*) > 1) GROUP BY city ORDER BY COUNT(*) DESC LIMIT 1
-What is the average revenue generated per customer?	SELECT (SELECT SUM(oi.quantity * p.price) FROM order_items oi JOIN products p ON p.id = oi.product_id) * 1.0 / (SELECT COUNT(*) FROM customers)
-How many new customers do we acquire every month?	SELECT strftime('%Y-%m', signup_date), COUNT(*) FROM customers GROUP BY 1
-Which month had the highest number of new customer signups?	SELECT strftime('%Y-%m', signup_date) FROM customers GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1
-Which month had the highest number of orders?	SELECT strftime('%Y-%m', order_date) FROM orders GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1
-Is our monthly revenue increasing or decreasing?		subjective judgement
-Compare revenue generated this month with the previous month.		relative date ('this month' etc.): the data has no 'now'
-Compare the number of orders placed this month with the previous month.		relative date ('this month' etc.): the data has no 'now'
-What is the month-over-month revenue growth percentage?	WITH m AS (SELECT strftime('%Y-%m', o.order_date) AS month, SUM(oi.quantity * p.price) AS rev FROM orders o JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY month) SELECT month, (rev - LAG(rev) OVER (ORDER BY month)) * 100.0 / LAG(rev) OVER (ORDER BY month) FROM m
-Which quarter generated the highest revenue?	SELECT strftime('%Y', o.order_date) || '-Q' || ((CAST(strftime('%m', o.order_date) AS INTEGER) + 2) / 3) AS q FROM orders o JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY q ORDER BY SUM(oi.quantity * p.price) DESC LIMIT 1
-Which year had the highest number of new customers?		tie: several rows share the top value, so 'the' answer is arbitrary
-What is the average monthly order volume?	SELECT COUNT(*) * 1.0 / COUNT(DISTINCT strftime('%Y-%m', order_date)) FROM orders
-Which cities have the highest customer acquisition?	SELECT city FROM customers  GROUP BY city HAVING COUNT(*) = (SELECT MAX(k) FROM (SELECT COUNT(*) AS k FROM customers  GROUP BY city))
-Which cities generate high revenue despite having fewer customers?		vague: no single right answer
-Which cities have the lowest number of orders?	SELECT c.city FROM customers c JOIN orders o ON o.customer_id = c.id  GROUP BY c.city HAVING COUNT(*) = (SELECT MIN(k) FROM (SELECT COUNT(*) AS k FROM customers c JOIN orders o ON o.customer_id = c.id  GROUP BY c.city))
-What is the average order value in each city?	WITH ov AS (SELECT o.id, c.city, SUM(oi.quantity * p.price) AS v FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY o.id) SELECT city, AVG(v) FROM ov GROUP BY city
-Which product category performs best in each city?	WITH s AS (SELECT c.city, p.category, SUM(oi.quantity * p.price) AS rev FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.city, p.category), r AS (SELECT *, RANK() OVER (PARTITION BY city ORDER BY rev DESC) AS rk FROM s) SELECT city, category FROM r WHERE rk = 1
-Which city has the highest cancellation rate?	SELECT c.city FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.city ORDER BY AVG(o.status = 'cancelled') DESC LIMIT 1
-Which city has the highest percentage of delivered orders?	SELECT c.city FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.city ORDER BY AVG(o.status = 'delivered') DESC LIMIT 1
-How does customer distribution compare across all cities?	SELECT city, COUNT(*) FROM customers GROUP BY city
-Which cities have many customers but relatively low revenue?		vague: no single right answer
-Which cities should we prioritize for business expansion based on customer and revenue data?		subjective judgement
-What percentage of all orders are pending?	SELECT SUM(status = 'pending') * 100.0 / COUNT(*) FROM orders
-What percentage of all orders are cancelled?	SELECT SUM(status = 'cancelled') * 100.0 / COUNT(*) FROM orders
-Which month had the highest number of cancelled orders?	SELECT strftime('%Y-%m', order_date) FROM orders WHERE status = 'cancelled' GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1
-Which customers have the highest number of cancelled orders?	SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status = 'cancelled' GROUP BY c.name HAVING COUNT(*) = (SELECT MAX(k) FROM (SELECT COUNT(*) AS k FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status = 'cancelled' GROUP BY c.name))
-Which cities contribute the most to cancelled orders?	SELECT c.city FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status = 'cancelled' GROUP BY c.city HAVING COUNT(*) = (SELECT MAX(k) FROM (SELECT COUNT(*) AS k FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status = 'cancelled' GROUP BY c.city))
-How much revenue is associated with each order status?	SELECT o.status, SUM(oi.quantity * p.price) FROM orders o JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY o.status
-Which customers have pending orders that have not yet been completed?	SELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status = 'pending'
-What is the ratio of delivered orders to cancelled orders?	SELECT SUM(status = 'delivered') * 1.0 / SUM(status = 'cancelled') FROM orders
-Which month had the highest delivery success rate?		tie: several rows share the top value, so 'the' answer is arbitrary
-Are cancellations increasing or decreasing over time?		subjective judgement
-Which department has the highest employee count?	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name ORDER BY COUNT(*) DESC LIMIT 1
-What is the total monthly salary expense of the company?	SELECT SUM(salary) FROM employees
-What percentage of the total salary expense belongs to each department?	SELECT d.name, SUM(e.salary) * 100.0 / (SELECT SUM(salary) FROM employees) FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name
-Which department has the highest average employee salary?	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name ORDER BY AVG(e.salary) DESC LIMIT 1
-Which department has the lowest average employee salary?	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name ORDER BY AVG(e.salary) ASC LIMIT 1
-Which department has the highest salary expense per employee?	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name ORDER BY SUM(e.salary) * 1.0 / COUNT(*) DESC LIMIT 1
-How many employees were hired in each department this year?		relative date ('this month' etc.): the data has no 'now'
-Which cities have the highest number of employees?	SELECT city FROM employees  GROUP BY city HAVING COUNT(*) = (SELECT MAX(k) FROM (SELECT COUNT(*) AS k FROM employees  GROUP BY city))
-Which departments have more employees than their allocated budget would comfortably support, assuming salary expense is the cost measure?		needs an assumption the question doesn't give
-What is the ratio of total department budget to total employee salary expense for each department?	SELECT d.name, d.budget / SUM(e.salary) FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.id
-Which department has the highest budget?	SELECT name FROM departments WHERE budget = (SELECT MAX(budget) FROM departments)
-Which departments have the lowest budget allocation?	SELECT name FROM departments WHERE budget = (SELECT MIN(budget) FROM departments)
-What percentage of the total company budget is allocated to each department?	SELECT name, budget * 100.0 / (SELECT SUM(budget) FROM departments) FROM departments
-Which departments have a budget greater than their total annualized employee salary expense?	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.id HAVING d.budget > SUM(e.salary) * 12	returns no rows
-Which departments have the highest average salary compared to their allocated budget?	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.id ORDER BY AVG(e.salary) / d.budget DESC LIMIT 1
-How does employee distribution compare with budget distribution across departments?		vague: no single right answer
-Which departments have the highest salary expense relative to their budget?	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.id ORDER BY SUM(e.salary) / d.budget DESC LIMIT 1
-What is the total budget available across all departments?	SELECT SUM(budget) FROM departments
-Which departments have no employees despite having an allocated budget?	SELECT d.name FROM departments d LEFT JOIN employees e ON e.department_id = d.id WHERE e.id IS NULL AND d.budget > 0	returns no rows
-Which department has the highest number of employees per 100000 units of budget?	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.id ORDER BY COUNT(*) * 100000.0 / d.budget DESC LIMIT 1
-Which customers contribute the largest share of total business revenue?	SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id  GROUP BY c.name HAVING SUM(oi.quantity * p.price) = (SELECT MAX(k) FROM (SELECT SUM(oi.quantity * p.price) AS k FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id  GROUP BY c.name))
-What percentage of total revenue is generated by the top 10 customers?	SELECT (SELECT SUM(rev) FROM (SELECT SUM(oi.quantity * p.price) AS rev FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.id ORDER BY rev DESC LIMIT 10)) * 100.0 / (SELECT SUM(oi.quantity * p.price) FROM order_items oi JOIN products p ON p.id = oi.product_id)
-What percentage of revenue comes from the top 10 products?	SELECT (SELECT SUM(rev) FROM (SELECT SUM(oi.quantity * p.price) AS rev FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id ORDER BY rev DESC LIMIT 10)) * 100.0 / (SELECT SUM(oi.quantity * p.price) FROM order_items oi JOIN products p ON p.id = oi.product_id)
-Which product categories have experienced the strongest sales growth month over month?		vague: no single right answer
-Which customers have increased their purchasing frequency over time?		vague: no single right answer
-Which customers have stopped purchasing after previously placing multiple orders?		relative date ('this month' etc.): the data has no 'now'
-Which products have declining monthly sales?		vague: no single right answer
-Which product category has the highest average revenue per order?	WITH x AS (SELECT p.category, oi.order_id, SUM(oi.quantity * p.price) AS v FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category, oi.order_id) SELECT category FROM x GROUP BY category ORDER BY AVG(v) DESC LIMIT 1
-Which city has the highest revenue per customer?	WITH r AS (SELECT c.city, SUM(oi.quantity * p.price) AS rev FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.city), n AS (SELECT city, COUNT(*) AS k FROM customers GROUP BY city) SELECT r.city FROM r JOIN n ON n.city = r.city ORDER BY rev * 1.0 / k DESC LIMIT 1
-Which customers purchase products from the greatest number of different categories?	SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id  GROUP BY c.name HAVING COUNT(DISTINCT p.category) = (SELECT MAX(k) FROM (SELECT COUNT(DISTINCT p.category) AS k FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id  GROUP BY c.name))
-If we remove cancelled orders, what is our actual delivered revenue?	SELECT SUM(oi.quantity * p.price) FROM orders o JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id WHERE o.status = 'delivered'
-What would our revenue look like if all pending orders were delivered?		definition unclear: does 'revenue' count shipped orders, or only delivered ones?
-How much revenue would we generate if our average order value increased by 10%?	SELECT SUM(oi.quantity * p.price) * 1.1 FROM order_items oi JOIN products p ON p.id = oi.product_id
-How much additional revenue would we generate if repeat customers placed one additional order each?		needs an assumption the question doesn't give
-What would our total revenue be if every customer spent the current average customer revenue?	SELECT SUM(oi.quantity * p.price) FROM order_items oi JOIN products p ON p.id = oi.product_id
-Which product category would contribute the most to revenue if its sales quantity increased by 20%?		definition unclear
-Which city has the greatest opportunity for customer acquisition based on its existing customer base and average revenue?		vague: no single right answer
-How much revenue is generated per employee across the company?	SELECT (SELECT SUM(oi.quantity * p.price) FROM order_items oi JOIN products p ON p.id = oi.product_id) * 1.0 / (SELECT COUNT(*) FROM employees)
-Which department has the highest employee salary expense relative to total business revenue?	SELECT d.name FROM employees e JOIN departments d ON e.department_id = d.id GROUP BY d.name ORDER BY SUM(e.salary) DESC LIMIT 1
-Based on revenue, customer acquisition, repeat purchases, cancellations, and product performance, which areas of the business should management prioritize?		subjective judgement
+Which employees live in the same city as their department?	SELECT e.name FROM employees e JOIN departments d ON e.department_id = d.id WHERE e.city = d.city ;; SELECT e.* FROM employees e JOIN departments d ON e.department_id = d.id WHERE e.city = d.city
+Which cities have both customers and employees?	SELECT DISTINCT city FROM customers WHERE city IN (SELECT city FROM employees) ;; SELECT city FROM customers INTERSECT SELECT city FROM employees
+Who is the customer that spent the most money overall?	SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.id ORDER BY SUM(oi.quantity * p.price) DESC LIMIT 1 ;; SELECT c.name, SUM(oi.quantity * p.price) AS total FROM customers c JOIN orders o ON o.customer_id = c.id JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id GROUP BY c.name ORDER BY total DESC LIMIT 1

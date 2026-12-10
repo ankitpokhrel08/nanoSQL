@@ -91,8 +91,10 @@ def score_predictions(con, rows: list[dict], preds: list[str], n_failures: int =
     per_level = defaultdict(lambda: Counter())
     failures, correct_ids = [], []
     for r, pred in zip(rows, preds):
-        valid, correct = same_result(con, pred, r["sql"])
-        exact = normalise_sql(pred) == normalise_sql(r["sql"])
+        golds = r.get("alts") or [r["sql"]]  # hand-written questions may accept several column lists
+        checks = [same_result(con, pred, g) for g in golds]
+        valid, correct = checks[0][0], any(c for _, c in checks)
+        exact = any(normalise_sql(pred) == normalise_sql(g) for g in golds)
         c = per_level[r.get("level", 0)]
         c["n"] += 1
         c["exec"] += correct

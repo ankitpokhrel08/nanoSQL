@@ -4,6 +4,8 @@
     simple22.tsv    22 simple everyday questions (S1..S22): a spot check only (+-10 points noise at n=22)
 
 Format: question<TAB>gold SQL<TAB>note. Lines without gold SQL are kept (with sql="") so ids never shift.
+A gold field may list alternatives separated by " ;; " when the question doesn't fix the columns ("which products
+cost more than 5000?" -> *, name, or name + price): a prediction is correct if it matches any of them.
 """
 
 from pathlib import Path
@@ -26,7 +28,9 @@ def load(path: Path, prefixes=("A", "B"), scored_only: bool = True) -> list[dict
             part, k = prefixes[0], 0
         k += 1
         q, sql, note = (line.split("\t") + ["", ""])[:3]
-        row = {"id": f"{part}{k}", "question": q.strip(), "sql": sql.strip(), "note": note.strip()}
+        alts = [a.strip() for a in sql.split(" ;; ") if a.strip()]
+        row = {"id": f"{part}{k}", "question": q.strip(), "sql": alts[0] if alts else "", "alts": alts,
+               "note": note.strip()}
         row["level"] = classify_level(row["sql"]) if row["sql"] else None
         if row["sql"] or not scored_only:
             rows.append(row)

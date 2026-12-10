@@ -3,6 +3,7 @@
     python scripts/trackb.py fewshot                    # 3 M3 examples in the prompt, no training
     python scripts/trackb.py lora                       # LoRA on the M3 training pairs, then evaluate
     python scripts/trackb.py lora --smoke               # tiny local check
+    python scripts/trackb.py lora --eval-only --splits test_human     # re-score a trained adapter (merges results)
 
 Results: artifacts/runs/trackb/<mode>/eval/nl2sql.json (same format as scripts/eval_nl2sql.py), LoRA adapter in
 artifacts/runs/trackb/lora/adapter/. Splits: the same fixed samples of val / test_phrasing / test_template as the
@@ -47,6 +48,8 @@ def main():
     ap.add_argument("--micro", type=int, default=16, help="examples per forward pass (gradient accumulation)")
     ap.add_argument("--shots", type=int, default=3)
     ap.add_argument("--smoke", action="store_true")
+    ap.add_argument("--eval-only", action="store_true", help="lora: load artifacts/runs/trackb/lora/adapter, no training")
+    ap.add_argument("--splits", nargs="+", default=None, help="subset of splits to score (results are merged)")
     args = ap.parse_args()
     if args.smoke:
         args.n, args.steps, args.batch, args.micro = 8, 3, 4, 2
@@ -57,7 +60,7 @@ def main():
     model, tok = qwen.load(args.model, device)
     out_dir = RUNS_DIR / "trackb" / args.mode
     (out_dir / "eval").mkdir(parents=True, exist_ok=True)
-    log_f = open(out_dir / "log.txt", "w")
+    log_f = open(out_dir / ("log.txt" if not args.eval_only else "log_eval.txt"), "w")
 
     def log(msg):
         print(msg, flush=True)
@@ -68,6 +71,11 @@ def main():
     if args.mode == "fewshot":
         shots = qwen.pick_shots(train, args.shots)
         log("shots:\n" + "\n".join(f"  {s['question']} -> {s['sql']}" for s in shots))
+    elif args.eval_only:
+        from peft import PeftModel
+
+        model = PeftModel.from_pretrained(model, out_dir / "adapter").to(device).eval()
+        log(f"loaded adapter {out_dir / 'adapter'}")
     else:
         model = qwen.train_lora(model, tok, schema, train, device, args.steps, args.batch, args.micro, log=log)
         model.save_pretrained(out_dir / "adapter")
@@ -75,6 +83,8 @@ def main():
     con = connect_readonly()
     results = {}
     for split, rows in split_rows(args.n).items():
+        if args.splits and split not in args.splits:
+            continue
         if args.smoke:
             rows = rows[:4]
         t0 = time.time()
@@ -86,7 +96,9 @@ def main():
         lv = "  ".join(f"L{k} {100 * v['exec_acc']:.0f}%" for k, v in m["by_level"].items())
         log(f"{split:14s} n={m['n']:5d}  exec {100 * m['exec_acc']:5.1f}%  exact {100 * m['exact_match']:5.1f}%  "
             f"valid {100 * m['valid']:5.1f}%  | {lv}  ({time.time() - t0:.0f}s)")
-    (out_dir / "eval" / "nl2sql.json").write_text(json.dumps(results, indent=2))
+    f = out_dir / "eval" / "nl2sql.json"
+    old = json.loads(f.read_text()) if f.exists() else {}
+    f.write_text(json.dumps({**old, **results}, indent=2))  # merge: re-scoring one split keeps the others
     log(f"wrote {out_dir / 'eval' / 'nl2sql.json'}")
 
 
