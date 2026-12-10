@@ -13,6 +13,8 @@ dependencies = ["torch>=2.2", "numpy", "regex", "tqdm"]
 dev = ["pytest"]
 notebook = ["ipykernel", "pandas"]
 wandb = ["wandb"]
+# Track B: pretrained-model control (Qwen2.5 + LoRA), M3.5
+trackb = ["transformers>=4.45", "peft>=0.13", "accelerate"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

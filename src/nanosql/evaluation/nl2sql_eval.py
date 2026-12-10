@@ -83,8 +83,13 @@ def generate_sql(model, tok, device, schema: str, questions: list[str], max_new:
 
 def evaluate_split(model, tok, device, con, rows: list[dict], schema: str, n_failures: int = 20) -> dict:
     preds = generate_sql(model, tok, device, schema, [r["question"] for r in rows])
+    return score_predictions(con, rows, preds, n_failures)
+
+
+def score_predictions(con, rows: list[dict], preds: list[str], n_failures: int = 20) -> dict:
+    """Grade predicted SQL against gold rows. Shared by every model (ours, Qwen), so all numbers are comparable."""
     per_level = defaultdict(lambda: Counter())
-    failures = []
+    failures, correct_ids = [], []
     for r, pred in zip(rows, preds):
         valid, correct = same_result(con, pred, r["sql"])
         exact = normalise_sql(pred) == normalise_sql(r["sql"])
@@ -96,9 +101,11 @@ def evaluate_split(model, tok, device, con, rows: list[dict], schema: str, n_fai
         if not correct and len(failures) < n_failures:
             failures.append({"question": r["question"], "gold": r["sql"], "pred": pred, "valid": valid,
                              "level": r.get("level"), "template": r.get("template")})
+        if correct and "id" in r:
+            correct_ids.append(r["id"])
     tot = sum(per_level.values(), Counter())
     rate = lambda c, k: c[k] / c["n"] if c["n"] else 0.0
     return {"n": tot["n"], "exec_acc": rate(tot, "exec"), "exact_match": rate(tot, "exact"), "valid": rate(tot, "valid"),
             "by_level": {lvl: {"n": c["n"], "exec_acc": rate(c, "exec"), "exact_match": rate(c, "exact"),
                                "valid": rate(c, "valid")} for lvl, c in sorted(per_level.items())},
-            "failures": failures}
+            "failures": failures, "correct_ids": correct_ids}

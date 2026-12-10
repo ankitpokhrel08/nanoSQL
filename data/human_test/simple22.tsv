@@ -1,0 +1,24 @@
+# 22 simple everyday questions (Claude, 2026-12-10, asked after the M3 results): a spot check, not a scored test set.
+# Format: question<TAB>gold SQL. Noise at n=22 is about +-10 points.
+how many cities are there?	SELECT COUNT(DISTINCT city) FROM customers
+what percentage of customers live in Kathmandu?	SELECT SUM(city = 'Kathmandu') * 100.0 / COUNT(*) FROM customers
+how many employees are there?	SELECT COUNT(*) FROM employees
+how many customers are there?	SELECT COUNT(*) FROM customers
+how many products?	SELECT COUNT(*) FROM products
+how many orders are there?	SELECT COUNT(*) FROM orders
+how many customers live in Kathmandu?	SELECT COUNT(*) FROM customers WHERE city = 'Kathmandu'
+list all departments	SELECT * FROM departments
+show all products	SELECT * FROM products
+what is the average salary?	SELECT AVG(salary) FROM employees
+what is the highest salary?	SELECT MAX(salary) FROM employees
+what is the cheapest product?	SELECT name, price FROM products WHERE price = (SELECT MIN(price) FROM products)
+most expensive product	SELECT name, price FROM products WHERE price = (SELECT MAX(price) FROM products)
+employees in Pokhara	SELECT * FROM employees WHERE city = 'Pokhara'
+customers from Pokhara	SELECT * FROM customers WHERE city = 'Pokhara'
+how many customers in each city?	SELECT city, COUNT(*) FROM customers GROUP BY city
+which city has the most customers?	SELECT city, COUNT(*) FROM customers GROUP BY city ORDER BY COUNT(*) DESC LIMIT 1
+list the product categories	SELECT DISTINCT category FROM products
+total salary of all employees	SELECT SUM(salary) FROM employees
+how many cancelled orders?	SELECT COUNT(*) FROM orders WHERE status = 'cancelled'
+names of employees in IT	SELECT e.name FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.name = 'IT'
+what is the budget of the finance department?	SELECT budget FROM departments WHERE name = 'finance'
