@@ -64,7 +64,9 @@ def main():
               f"valid {100 * m['valid']:5.1f}%  | {lv}")
     out = args.ckpt.parent.parent / "eval"
     out.mkdir(parents=True, exist_ok=True)
-    (out / "nl2sql.json").write_text(json.dumps(results, indent=2))
+    f = out / "nl2sql.json"
+    old = json.loads(f.read_text()) if f.exists() else {}
+    f.write_text(json.dumps({**old, **results}, indent=2))  # merge: scoring one split keeps the others
     print(f"wrote {out / 'nl2sql.json'}")
 
 

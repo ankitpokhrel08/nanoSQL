@@ -13,6 +13,7 @@ the right rows.
 | M1 | GPT-2-style model from scratch | Transformer, GPT-1/2, BPE | **98.6%** valid SQL from an 11.5M model | [report](reports/m1-gpt-from-scratch/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/releases/tag/m1-gpt-from-scratch) |
 | M1.5 | GPT-3 experiments | GPT-3, Chan 2022, Kaplan 2020 | ICL **13% → 99.6%** from bursty data alone; data floor at about 11.5M params | [report](reports/m1.5-gpt3-experiments/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m1.5-gpt3-experiments) |
 | M2 | GPT-2 style → nanoLLaMA | Pre-LN, RMSNorm, SwiGLU, RoPE, GQA, KV cache | ties on loss; reaches the floor **~300 steps sooner**, ICL ~300 steps sooner, **3× smaller** KV cache | [report](reports/m2-nanollama/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m2) |
+| M3 | First question → SQL | (template data, loss masking) | **97%** on template-like questions, **9%** on 176 hand-written ones | [report](reports/m3-question-to-sql/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m3) |
 
 Planned next: scaling and training recipes → question + schema → SQL (Spider, BIRD) → fine-tuning → RL on
 execution feedback.
@@ -21,8 +22,10 @@ execution feedback.
 
 ```bash
 uv venv && uv pip install -e ".[dev]"     # extras: notebook, wandb
-pytest                                    # 108 tests: model components vs references, KV cache, BPE, data, M1 regression
+pytest                                    # 127 tests: model components vs references, KV cache, BPE, data, masking, M1 regression
 ```
+
+Ask questions (M3): `python scripts/ask.py --ckpt <M3 checkpoint>`.
 
 ## Try the M1 model
 
@@ -62,13 +65,14 @@ src/nanosql/
   tokenizer/     byte-level BPE
   model/         one concept per file: config (flags + gpt2/llama presets), attention (MHA/GQA), mlp, swiglu,
                  rmsnorm, rope, kv_cache, block, gpt
-  data/          shop.db, SQL generator, bursty documents
+  data/          shop.db, SQL generator, bursty documents, question -> SQL pairs (nl2sql)
   training/      pretraining loop
-  evaluation/    execution-based validity, ICL probe, log-prob scoring
+  evaluation/    execution-based validity, ICL probe, log-prob scoring, question -> SQL accuracy
   viz.py         shared plot style
-configs/         pretrain/ · scaling/ · arch/ (M2 ablations)
+configs/         pretrain/ · scaling/ · arch/ (M2) · nl2sql/ (M3)
 scripts/         CLIs: build data, train, evaluate, generate, experiments, plots
 reports/         one write-up per milestone, with its charts
+data/human_test/ hand-written test questions (M3)
 notebooks/       interactive exploration of a trained model
 kaggle/          run any pipeline on a Kaggle GPU
 tests/
