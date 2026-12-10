@@ -1,7 +1,9 @@
-"""Toy e-commerce SQLite database (customers, products, orders, order_items).
+"""Toy SQLite database: a shop (customers, products, orders, order_items) and its staff (departments, employees).
 
 Used as the execution referee: generated SQL is valid iff it runs on this DB.
 Deterministic: the same seed always produces the same database. Build with `scripts/build_data.py`.
+The staff tables (M3) use their own random generator, so adding them left the four shop tables byte-identical:
+the M1/M2 corpora and checkpoints still match this database (tests/test_data.py checks a fingerprint).
 """
 
 import random
@@ -36,7 +38,22 @@ CREATE TABLE order_items (
     quantity   INTEGER NOT NULL,
     PRIMARY KEY (order_id, product_id)
 );
+CREATE TABLE departments (
+    id     INTEGER PRIMARY KEY,
+    name   TEXT NOT NULL,
+    city   TEXT NOT NULL,
+    budget REAL NOT NULL
+);
+CREATE TABLE employees (
+    id            INTEGER PRIMARY KEY,
+    name          TEXT NOT NULL,
+    department_id INTEGER NOT NULL REFERENCES departments(id),
+    city          TEXT NOT NULL,
+    salary        REAL NOT NULL,
+    hire_date     DATE NOT NULL
+);
 """
+TABLES = ["customers", "products", "orders", "order_items", "departments", "employees"]
 
 CITIES = ["Kathmandu", "Lalitpur", "Bhaktapur", "Pokhara", "Biratnagar", "Chitwan", "Dharan", "Butwal"]
 # Kathmandu valley is bigger, so weight it more: gives GROUP BY city non-uniform answers
@@ -68,6 +85,18 @@ PRODUCTS = {
     "sports": (["Football", "Cricket Bat", "Yoga Mat", "Racket", "Trekking Pole", "Helmet", "Gloves"],
                ["Pro", "Junior", "Trail", "Club", "Elite"], (400, 20000)),
 }
+
+# department -> (share of employees, monthly salary range in NPR): IT and finance pay more, warehouse less
+DEPARTMENTS = {
+    "sales": (0.25, (35_000, 120_000)),
+    "warehouse": (0.20, (25_000, 60_000)),
+    "support": (0.18, (30_000, 80_000)),
+    "marketing": (0.12, (45_000, 150_000)),
+    "finance": (0.10, (60_000, 220_000)),
+    "IT": (0.15, (70_000, 300_000)),
+}
+N_EMPLOYEES = 300
+HIRE_START = date(2015, 1, 1)
 
 N_CUSTOMERS = 200
 N_PRODUCTS = 100
@@ -133,12 +162,37 @@ def build(path: Path = DB_PATH, seed: int = 42) -> Path:
     items = [(o, p, rng.choices([1, 2, 3, 4, 5], weights=[50, 25, 12, 8, 5])[0]) for o, p in sorted(pairs)]
     con.executemany("INSERT INTO order_items VALUES (?, ?, ?)", items)
 
+    build_staff(con, random.Random(seed + 1))  # separate generator: the shop tables above stay unchanged
     con.commit()
     con.close()
     return path
 
 
 
+def build_staff(con: sqlite3.Connection, rng: random.Random) -> None:
+    """departments (6) and employees (300). Salaries: log-uniform inside each department's range, so most people
+    earn near the bottom and a few much more (a realistic long tail); rounded to the nearest 500 NPR."""
+    depts = []
+    for i, name in enumerate(DEPARTMENTS, start=1):
+        city = rng.choices(CITIES, weights=CITY_WEIGHTS)[0]
+        budget = float(rng.randrange(2_000_000, 20_000_000, 100_000))
+        depts.append((i, name, city, budget))
+    con.executemany("INSERT INTO departments VALUES (?, ?, ?, ?)", depts)
+
+    names = rng.sample([f"{f} {l}" for f in FIRST_NAMES for l in LAST_NAMES], N_EMPLOYEES)
+    shares = [share for share, _ in DEPARTMENTS.values()]
+    employees = []
+    for eid, name in enumerate(names, start=1):
+        d = rng.choices(range(len(depts)), weights=shares)[0]
+        lo, hi = list(DEPARTMENTS.values())[d][1]
+        salary = round(lo * (hi / lo) ** rng.random() / 500) * 500
+        # most staff work in their department's city, some elsewhere (remote / branch offices)
+        city = depts[d][2] if rng.random() < 0.7 else rng.choices(CITIES, weights=CITY_WEIGHTS)[0]
+        hired = rand_date(rng, HIRE_START, END)
+        employees.append((eid, name, d + 1, city, float(salary), hired.isoformat()))
+    con.executemany("INSERT INTO employees VALUES (?, ?, ?, ?, ?, ?)", employees)
+
+
 def table_counts(path: Path = DB_PATH) -> dict[str, int]:
     con = sqlite3.connect(path)
-    return {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("customers", "products", "orders", "order_items")}
+    return {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in TABLES}

@@ -1,16 +1,18 @@
-"""Run M2 experiments: train every arm x seed from configs/arch/experiments.py, then evaluate each run.
+"""Run a suite of experiments: train every arm x seed, then evaluate each run.
 
-    python scripts/ablate.py baseline E1 E2 E4a       # several experiments, in order
-    python scripts/ablate.py E1 --smoke               # 20 steps, tiny batches: pipeline check only
-    python scripts/ablate.py E6 --only L24            # a subset of arms (split an experiment across GPUs)
+    python scripts/ablate.py baseline E1 E2 E4a                 # M2 suite (configs/arch/experiments.py)
+    python scripts/ablate.py --suite nl2sql pretrain E1         # M3 suite (configs/nl2sql/experiments.py)
+    python scripts/ablate.py E1 --smoke                         # 20 steps, tiny batches: pipeline check only
+    python scripts/ablate.py E6 --only L24                      # a subset of arms (split across GPUs)
 
-Per run (artifacts/runs/arch/<exp>/<arm>/s<seed>/):
-    training         log.jsonl (val loss every 100 steps, tok/s, peak memory), checkpoints
-    eval/metrics.json   % valid SQL on 500 samples           (scripts/evaluate.py)
-    eval/length.json    val loss on positions 0-127 / 128-255 (scripts/eval_length.py)
-    eval/icl/           ICL copying per snapshot, if the experiment sets icl=True (E4c)
-    done                marker: finished runs are skipped, so an interrupted kernel can be resumed
-Checkpoints are deleted after each experiment (except KEEP) so Kaggle outputs stay small.
+A suite file (configs/<suite>/experiments.py) defines:
+    EXPERIMENTS  {name: {"seeds": (...), "arms": {arm: {config overrides}}}}; an arm may set _seeds
+    BASE         the base config every arm starts from
+    evals(run, ckpt, spec, smoke) -> list of script argv lists, run after training
+    KEEP         run names whose checkpoints are kept; "all" keeps every best.pt (without optimizer state)
+
+Per run (artifacts/runs/<suite>/<exp>/<arm>/s<seed>/): training outputs, eval/ outputs, and a `done` marker:
+finished runs are skipped, so an interrupted kernel can be resumed.
 """
 
 import argparse
@@ -20,9 +22,10 @@ import shutil
 import subprocess
 import sys
 
+import torch
+
 from nanosql.paths import ROOT, RUNS_DIR
 
-EXP = runpy.run_path(str(ROOT / "configs" / "arch" / "experiments.py"))
 SMOKE = dict(max_steps=20, eval_interval=10, eval_iters=2, batch_size=8, log_interval=5)
 
 
@@ -31,8 +34,15 @@ def sh(*cmd):
     subprocess.run([sys.executable, *cmd], cwd=ROOT, check=True)
 
 
-def run_arm(exp: str, arm: str, flags: dict, seed: int, icl: bool, smoke: bool):
-    name = f"arch/{exp}/{arm}/s{seed}"
+def slim(ckpt):
+    """Drop the optimizer state (2/3 of the file): enough for evaluation and fine-tuning."""
+    ck = torch.load(ckpt, map_location="cpu", weights_only=False)
+    ck["optimizer"] = None
+    torch.save(ck, ckpt)
+
+
+def run_arm(suite: dict, suite_name: str, exp: str, arm: str, flags: dict, seed: int, spec: dict, smoke: bool):
+    name = f"{suite_name}/{exp}/{arm}/s{seed}"
     run = RUNS_DIR / name
     if (run / "done").exists():
         print(f"skip {name} (done)")
@@ -41,36 +51,39 @@ def run_arm(exp: str, arm: str, flags: dict, seed: int, icl: bool, smoke: bool):
     if smoke and "checkpoint_steps" in flags:
         flags["checkpoint_steps"] = (10, 20)
     overrides = [f"--{k}={v!r}" for k, v in flags.items()]
-    sh("scripts/train.py", "configs/arch/base.py", f"--run_name={name}", f"--seed={seed}", *overrides)
+    sh("scripts/train.py", suite["BASE"], f"--run_name={name}", f"--seed={seed}", *overrides)
     ck = run / "checkpoints" / "best.pt"
-    n = "20" if smoke else "500"
-    sh("scripts/evaluate.py", str(ck), "--n", n, "--heldout", "0")
-    sh("scripts/eval_length.py", str(ck), "--windows", "8" if smoke else "200")
-    if icl:
-        snaps = sorted((run / "checkpoints").glob("step_*.pt"))
-        specs = [f"{p.stem}={p}" for p in snaps] + [f"best={ck}"]
-        sh("scripts/icl_sweep.py", "--ckpt", *specs, "--ks", "0", "1", "--n", "10" if smoke else "100",
-           "--out", str(run / "eval" / "icl"))
+    for argv in suite["evals"](run, ck, spec, smoke):
+        sh(*map(str, argv))
     (run / "done").write_text("ok\n")
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("experiments", nargs="+", choices=list(EXP["EXPERIMENTS"]))
+    ap.add_argument("experiments", nargs="+")
+    ap.add_argument("--suite", default="arch", help="configs/<suite>/experiments.py")
     ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--only", default=None, help="regex on arm names, e.g. L24 or post.*L24")
     args = ap.parse_args()
+    suite = runpy.run_path(str(ROOT / "configs" / args.suite / "experiments.py"))
+    unknown = set(args.experiments) - set(suite["EXPERIMENTS"])
+    if unknown:
+        raise SystemExit(f"unknown experiments {sorted(unknown)}; {args.suite} has {list(suite['EXPERIMENTS'])}")
     for exp in args.experiments:
-        spec = EXP["EXPERIMENTS"][exp]
+        spec = suite["EXPERIMENTS"][exp]
         for arm, flags in spec["arms"].items():
             if args.only and not re.search(args.only, arm):
                 continue
             flags = dict(flags)
             seeds = flags.pop("_seeds", spec["seeds"])
             for seed in seeds:
-                run_arm(exp, arm, flags, seed, spec.get("icl", False), args.smoke)
-        for ck_dir in (RUNS_DIR / "arch" / exp).glob("*/*/checkpoints"):
-            if str(ck_dir.parent.relative_to(RUNS_DIR / "arch")) not in EXP["KEEP"]:
+                run_arm(suite, args.suite, exp, arm, flags, seed, spec, args.smoke)
+        for ck_dir in (RUNS_DIR / args.suite / exp).glob("*/*/checkpoints"):
+            name = str(ck_dir.parent.relative_to(RUNS_DIR / args.suite))
+            if suite["KEEP"] == "all":
+                for f in ck_dir.glob("*.pt"):
+                    f.unlink() if f.name != "best.pt" else slim(f)
+            elif name not in suite["KEEP"]:
                 shutil.rmtree(ck_dir)
 
 

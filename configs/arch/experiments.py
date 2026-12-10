@@ -55,3 +55,17 @@ EXPERIMENTS["E6b"] = {"seeds": (1337,), "arms": {
 }}
 
 KEEP = {"baseline/gpt2/s1337", "E5/llama_kv2/s1337"}  # checkpoints kept for local inspection (others deleted)
+
+BASE = "configs/arch/base.py"
+
+
+def evals(run, ckpt, spec, smoke):
+    """After each M2 run: % valid SQL, loss by position block, and (E4c) ICL copying per snapshot."""
+    cmds = [["scripts/evaluate.py", ckpt, "--n", 20 if smoke else 500, "--heldout", 0],
+            ["scripts/eval_length.py", ckpt, "--windows", 8 if smoke else 200]]
+    if spec.get("icl"):
+        snaps = sorted((run / "checkpoints").glob("step_*.pt"))
+        specs = [f"{p.stem}={p}" for p in snaps] + [f"best={ckpt}"]
+        cmds.append(["scripts/icl_sweep.py", "--ckpt", *specs, "--ks", 0, 1, "--n", 10 if smoke else 100,
+                     "--out", run / "eval" / "icl"])
+    return cmds

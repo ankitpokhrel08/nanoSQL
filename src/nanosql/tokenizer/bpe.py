@@ -7,6 +7,7 @@ Papers: Sennrich et al. 2015 (BPE for subwords) · Radford et al. 2019, GPT-2 §
     ids = tok.encode("SELECT name FROM customers<|endoftext|>")
     tok.decode(ids)            # -> original string
     tok.save(path); tok = BPETokenizer.load(path)
+    tok.train(text, 4096, special_tokens=["<|endoftext|>", "<|schema|>", "<|question|>", "<|sql|>"])  # M3
     tok.eot_id                 # id of <|endoftext|>
     tok.vocab_size             # 256 + len(merges) + len(special_tokens)
 
@@ -24,7 +25,7 @@ import regex as re
 # space stays attached to the word: " dog", " FROM", " >=".
 GPT2_SPLIT_PATTERN = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
 
-SPECIAL_TOKENS = ["<|endoftext|>"]
+SPECIAL_TOKENS = ["<|endoftext|>"]  # default; a tokenizer stores its own list (M3 adds <|schema|> <|question|> <|sql|>)
 
 
 def merge_pair(ids: list[int], pair: tuple[int, int], new_id: int) -> list[int]:
@@ -46,8 +47,13 @@ class BPETokenizer:
         self.vocab: dict[int, bytes] = {i: bytes([i]) for i in range(256)}
         self.special_tokens: dict[str, int] = {}
         self.pattern = re.compile(GPT2_SPLIT_PATTERN)
-        self._special_split = re.compile("(" + "|".join(map(re.escape, SPECIAL_TOKENS)) + ")")
+        self._set_special_split(SPECIAL_TOKENS)
         self._cache: dict[str, list[int]] = {}  # chunk -> ids; SQL repeats the same chunks constantly
+
+    def _set_special_split(self, names) -> None:
+        """Special tokens are cut out of the text *before* the regex pre-split, so "<|sql|>" never becomes
+        "<", "|", "sql", "|", ">"."""
+        self._special_split = re.compile("(" + "|".join(map(re.escape, names)) + ")")
 
     @property
     def vocab_size(self) -> int:
@@ -58,13 +64,15 @@ class BPETokenizer:
         return self.special_tokens["<|endoftext|>"]
 
     # ------------------------------------------------------------------ train
-    def train(self, text: str, vocab_size: int, verbose: bool = False) -> None:
-        """Learn up to `vocab_size - 256 - len(SPECIAL_TOKENS)` merges from `text`.
+    def train(self, text: str, vocab_size: int, verbose: bool = False, special_tokens: list[str] | None = None) -> None:
+        """Learn up to `vocab_size - 256 - len(special_tokens)` merges from `text`.
 
         Stops early if no pair is left to merge (every chunk is already a single token). With the
         GPT-2 regex our SQL corpus runs out at ~2086 merges.
         """
-        num_merges = vocab_size - 256 - len(SPECIAL_TOKENS)
+        specials = list(special_tokens or SPECIAL_TOKENS)
+        self._set_special_split(specials)
+        num_merges = vocab_size - 256 - len(specials)
         assert num_merges >= 0, "vocab_size must leave room for 256 bytes + special tokens"
 
         # 1-3. drop special tokens, pre-split into chunks, and count *distinct* chunks.
@@ -72,7 +80,7 @@ class BPETokenizer:
         # a 20 MB SQL corpus has only a few thousand distinct chunks (" SELECT", " customers", ...).
         chunk_freq = Counter()
         for piece in self._special_split.split(text):
-            if piece in SPECIAL_TOKENS:
+            if piece in specials:
                 continue
             chunk_freq.update(self.pattern.findall(piece))
         words = {tuple(chunk.encode("utf-8")): freq for chunk, freq in chunk_freq.items()}
@@ -86,7 +94,7 @@ class BPETokenizer:
                     counts[pair] += freq
             if not counts:
                 if verbose:
-                    print(f"no pairs left after {i} merges: vocab stops at {256 + i + len(SPECIAL_TOKENS)}")
+                    print(f"no pairs left after {i} merges: vocab stops at {256 + i + len(specials)}")
                 break
 
             # 4b. most frequent pair; ties go to the smallest ids, so training is deterministic
@@ -104,7 +112,7 @@ class BPETokenizer:
                 print(f"merge {i + 1}/{num_merges}: {self.vocab[new_id]!r} x{counts[pair]}")
 
         # 5. special tokens get the ids after all merges
-        self.special_tokens = {tok: 256 + len(self.merges) + j for j, tok in enumerate(SPECIAL_TOKENS)}
+        self.special_tokens = {tok: 256 + len(self.merges) + j for j, tok in enumerate(specials)}
         self._cache = {}
 
     # ----------------------------------------------------------------- encode
@@ -123,7 +131,7 @@ class BPETokenizer:
         return ids
 
     def encode(self, text: str) -> list[int]:
-        """Text -> token ids. `<|endoftext|>` in the text maps to its own id."""
+        """Text -> token ids. Special tokens in the text (`<|endoftext|>`, ...) map to their own ids."""
         out = []
         for piece in self._special_split.split(text):
             if piece in self.special_tokens:
@@ -160,4 +168,5 @@ class BPETokenizer:
             tok.merges[(a, b)] = 256 + k
             tok.vocab[256 + k] = tok.vocab[a] + tok.vocab[b]
         tok.special_tokens = d["special_tokens"]
+        tok._set_special_split(list(tok.special_tokens))
         return tok

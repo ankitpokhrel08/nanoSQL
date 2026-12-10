@@ -37,7 +37,9 @@ class TrainConfig:
     val_path: str = "data/sql_corpus/val.txt"
     # "lines": one query per line, eot between | "docs": documents separated by a blank line, eot between
     # (a document may hold several newline-separated queries) | "text": one stream
+    # "nl2sql": jsonl of (question, SQL) examples, one per batch row, loss masked to the SQL (training/examples.py)
     doc_format: str = "lines"
+    mask_prompt: bool = True  # nl2sql only: False = loss on every token, schema and question included (M3 E2)
     tokenizer_path: str = "tokenizers/sql_2048.json"
     batch_size: int = 64
     grad_accum: int = 1
@@ -234,12 +236,21 @@ def train(tcfg: TrainConfig, mcfg: GPTConfig):
     tok = BPETokenizer.load(tok_path)
     mcfg.vocab_size = tok.vocab_size
 
-    train_data = tokenize_file(artifact(tcfg.train_path), tok, tcfg.doc_format, tok_path)
-    val_data = tokenize_file(artifact(tcfg.val_path), tok, tcfg.doc_format, tok_path)
-    batchers = {
-        "train": Batcher(train_data, mcfg.block_size, tcfg.batch_size, device),
-        "val": Batcher(val_data, mcfg.block_size, tcfg.batch_size, device),
-    }
+    if tcfg.doc_format == "nl2sql":
+        from nanosql.training.examples import ExampleBatcher, tokenize_examples
+
+        train_data = tokenize_examples(artifact(tcfg.train_path), tok, tok_path)
+        val_data = tokenize_examples(artifact(tcfg.val_path), tok, tok_path)
+        batchers = {split: ExampleBatcher(d, mcfg.block_size, tcfg.batch_size, device, tok.eot_id, tcfg.mask_prompt)
+                    for split, d in (("train", train_data), ("val", val_data))}
+        train_data, val_data = train_data[0], val_data[0]  # token arrays, for the size report below
+    else:
+        train_data = tokenize_file(artifact(tcfg.train_path), tok, tcfg.doc_format, tok_path)
+        val_data = tokenize_file(artifact(tcfg.val_path), tok, tcfg.doc_format, tok_path)
+        batchers = {
+            "train": Batcher(train_data, mcfg.block_size, tcfg.batch_size, device),
+            "val": Batcher(val_data, mcfg.block_size, tcfg.batch_size, device),
+        }
 
     model = GPT(mcfg).to(device)
     if tcfg.init_from:

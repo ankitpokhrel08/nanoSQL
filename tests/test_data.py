@@ -24,6 +24,33 @@ def test_db_deterministic(db, tmp_path):
     assert dump(build(tmp_path / "again.db", seed=42)) == dump(db)
 
 
+SHOP_FINGERPRINT = "fc810bcfe995b62a62c27d1668e86009"  # md5 of the 4 shop tables as built for M1/M2
+
+
+def test_shop_tables_unchanged_since_m1(db):
+    """Adding the staff tables must not change one row of the shop tables (the M1/M2 corpora depend on them)."""
+    con = sqlite3.connect(db)
+    h = hashlib.md5()
+    for t in ("customers", "products", "orders", "order_items"):
+        for row in con.execute(f"SELECT * FROM {t} ORDER BY 1, 2"):
+            h.update(repr(row).encode())
+    assert h.hexdigest() == SHOP_FINGERPRINT
+
+
+def test_staff_tables(db):
+    con = sqlite3.connect(db)
+    q = lambda s: con.execute(s).fetchall()
+    assert q("SELECT COUNT(*) FROM departments")[0][0] == 6
+    assert q("SELECT COUNT(*) FROM employees")[0][0] == 300
+    assert {r[0] for r in q("SELECT name FROM departments")} == {"sales", "warehouse", "support", "marketing", "finance", "IT"}
+    assert q("SELECT COUNT(*) FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE d.id IS NULL")[0][0] == 0
+    assert all(n > 10 for (n,) in q("SELECT COUNT(*) FROM employees GROUP BY department_id"))  # every dept has staff
+    assert len({r[0] for r in q("SELECT name FROM employees")}) == 300  # unique names
+    # "top 10 highest salary" must be well defined: no tie at the 10th place
+    top = [r[0] for r in q("SELECT salary FROM employees ORDER BY salary DESC LIMIT 11")]
+    assert top[9] != top[10]
+
+
 def test_db_sizes_and_integrity(db):
     con = sqlite3.connect(db)
     q = lambda s: con.execute(s).fetchone()[0]
