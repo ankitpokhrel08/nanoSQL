@@ -255,6 +255,11 @@ def train(tcfg: TrainConfig, mcfg: GPTConfig):
 
         shard_dir = find_shard_dir()
         print(f"shards: {shard_dir}")
+        # the shards are raw ids: they only mean the right words with the tokenizer they were encoded with
+        import hashlib
+        want = json.loads((shard_dir / "meta.json").read_text()).get("tokenizer_sha256")
+        have = hashlib.sha256(tok_path.read_bytes()).hexdigest()[:16]
+        assert want in (None, have), f"shards were encoded with tokenizer {want}, but {tok_path.name} is {have}"
         batchers = {"train": MixBatcher(tcfg.train_mix, shard_dir, mcfg.block_size, tcfg.batch_size, device,
                                         tcfg.seed)}
         for k, (name, f) in enumerate(tcfg.val_shards.items()):
