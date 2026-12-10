@@ -131,6 +131,34 @@ an order", "total revenue by product category".
 | E2: same accuracy, masking trains faster | ✓ same accuracy · not measured |
 | E3: bigger helps a little on test-human | ✗ no gain |
 
+## Spot check: 22 simple questions (after the main eval)
+
+Asked after the results were in: everyday questions like "how many cities are there?". Not part of the scored test
+sets, and not used for any change.
+
+| model | correct |
+|---|---|
+| SQL pretrain → fine-tune, 11M | 12/22 (55%) |
+| SQL pretrain → fine-tune, 25M | 14/22 (64%) |
+
+- **Works when a template exists:** how many employees, customers, products or orders; customers in Kathmandu;
+  average, highest and total salary; customers per city; the city with the most customers; cancelled orders;
+  names of employees in IT.
+- **Fails when none does:**
+
+| question | what's missing |
+|---|---|
+| how many cities are there? | no `COUNT(DISTINCT …)` template → `COUNT(*) FROM departments` |
+| what percentage of customers live in Kathmandu? | no percentage template |
+| list all departments / show all products | no plain `SELECT * FROM t`: the model always adds a WHERE |
+| cheapest / most expensive product | "cheapest" and "expensive" never appear in the templates |
+| list the product categories | the `DISTINCT` template only has "list the different category values of …" wordings |
+| budget of the finance department | no "one column of a named row" template |
+
+The model forces every question into its nearest template. Adding templates would fix these, but it would
+also make test-human non-blind. Instead, Phase 3 tests whether English pretraining fixes them with the M3 data
+left frozen.
+
 ## Reproduce
 
 ```bash
