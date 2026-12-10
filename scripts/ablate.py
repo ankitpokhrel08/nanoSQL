@@ -79,6 +79,8 @@ def main():
             for seed in seeds:
                 run_arm(suite, args.suite, exp, arm, flags, seed, spec, args.smoke)
         for ck_dir in (RUNS_DIR / args.suite / exp).glob("*/*/checkpoints"):
+            if not (ck_dir.parent / "done").exists():
+                continue  # still training (another GPU's process may be writing it): leave it alone
             name = str(ck_dir.parent.relative_to(RUNS_DIR / args.suite))
             if suite["KEEP"] == "all":
                 for f in ck_dir.glob("*.pt"):
