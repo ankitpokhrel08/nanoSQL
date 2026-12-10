@@ -64,11 +64,14 @@ class BPETokenizer:
         return self.special_tokens["<|endoftext|>"]
 
     # ------------------------------------------------------------------ train
-    def train(self, text: str, vocab_size: int, verbose: bool = False, special_tokens: list[str] | None = None) -> None:
+    def train(self, text: str, vocab_size: int, verbose: bool = False, special_tokens: list[str] | None = None,
+              fast: bool = True) -> None:
         """Learn up to `vocab_size - 256 - len(special_tokens)` merges from `text`.
 
         Stops early if no pair is left to merge (every chunk is already a single token). With the
         GPT-2 regex our SQL corpus runs out at ~2086 merges.
+        fast=False is the simple version (recount every pair after every merge); fast=True learns exactly the same
+        merges with incremental counts, needed for ~100 MB of English (M4).
         """
         specials = list(special_tokens or SPECIAL_TOKENS)
         self._set_special_split(specials)
@@ -86,6 +89,21 @@ class BPETokenizer:
         words = {tuple(chunk.encode("utf-8")): freq for chunk, freq in chunk_freq.items()}
 
         self.merges, self.vocab = {}, {i: bytes([i]) for i in range(256)}
+        (self._learn_fast if fast else self._learn_simple)(words, num_merges, verbose)
+
+        # 5. special tokens get the ids after all merges
+        self.special_tokens = {tok: 256 + len(self.merges) + j for j, tok in enumerate(specials)}
+        self._cache = {}
+
+    def _add_merge(self, pair: tuple[int, int], count: int, num_merges: int, verbose: bool) -> int:
+        new_id = 256 + len(self.merges)
+        self.merges[pair] = new_id
+        self.vocab[new_id] = self.vocab[pair[0]] + self.vocab[pair[1]]
+        if verbose and len(self.merges) % 500 == 0:
+            print(f"merge {len(self.merges)}/{num_merges}: {self.vocab[new_id]!r} x{count}", flush=True)
+        return new_id
+
+    def _learn_simple(self, words: dict[tuple, int], num_merges: int, verbose: bool) -> None:
         for i in range(num_merges):
             # 4a. count adjacent pairs on the *current* state, weighted by chunk frequency
             counts = Counter()
@@ -94,26 +112,78 @@ class BPETokenizer:
                     counts[pair] += freq
             if not counts:
                 if verbose:
-                    print(f"no pairs left after {i} merges: vocab stops at {256 + i + len(specials)}")
+                    print(f"no pairs left after {i} merges")
                 break
 
             # 4b. most frequent pair; ties go to the smallest ids, so training is deterministic
             pair = max(counts, key=lambda p: (counts[p], -p[0], -p[1]))
-            new_id = 256 + i
-            self.merges[pair] = new_id
-            self.vocab[new_id] = self.vocab[pair[0]] + self.vocab[pair[1]]
+            new_id = self._add_merge(pair, counts[pair], num_merges, verbose)
 
             # 4c. apply the merge everywhere (only chunks that contain both ids can change)
             words = {
                 (tuple(merge_pair(list(w), pair, new_id)) if pair[0] in w and pair[1] in w else w): freq
                 for w, freq in words.items()
             }
-            if verbose and (i + 1) % 200 == 0:
-                print(f"merge {i + 1}/{num_merges}: {self.vocab[new_id]!r} x{counts[pair]}")
 
-        # 5. special tokens get the ids after all merges
-        self.special_tokens = {tok: 256 + len(self.merges) + j for j, tok in enumerate(specials)}
-        self._cache = {}
+    def _learn_fast(self, words: dict[tuple, int], num_merges: int, verbose: bool) -> None:
+        """Same merges as _learn_simple, without recounting everything after each merge.
+
+        The simple version spends almost all its time recounting pairs that didn't change: merging (" t", "he")
+        only touches chunks that contain " t" followed by "he". So we keep, for every pair,
+          counts[pair]  its current frequency
+          where[pair]   which chunks contain it (may hold stale entries; harmless, see below)
+        and after a merge we only recount the chunks listed in where[pair]: subtract their old pairs, merge, add
+        their new pairs. The most frequent pair comes from a heap of (-count, a, b), which also gives the simple
+        version's tie-break (smallest ids first). Heap entries go stale when a count changes; a popped entry is
+        used only if its count is still current ("lazy deletion").
+        """
+        import heapq
+
+        ws = [list(w) for w in words]  # chunk index -> current ids
+        freq = list(words.values())
+        counts: Counter = Counter()
+        where: dict[tuple, set] = {}
+        for k, w in enumerate(ws):
+            for pair in zip(w, w[1:]):
+                counts[pair] += freq[k]
+                where.setdefault(pair, set()).add(k)
+        heap = [(-c, a, b) for (a, b), c in counts.items()]
+        heapq.heapify(heap)
+
+        while len(self.merges) < num_merges:
+            # 4b. pop until an entry is up to date (its count equals the current count)
+            while heap:
+                c, a, b = heapq.heappop(heap)
+                if -c == counts.get((a, b), 0) and c < 0:
+                    break
+            else:
+                if verbose:
+                    print(f"no pairs left after {len(self.merges)} merges")
+                break
+            pair, count = (a, b), -c
+            new_id = self._add_merge(pair, count, num_merges, verbose)
+
+            # 4c. only the chunks that (may) contain the pair change
+            changed = set()
+            for k in where.pop(pair, ()):
+                w = ws[k]
+                new = merge_pair(w, pair, new_id)
+                if len(new) == len(w):
+                    continue  # stale entry: an earlier merge already used up this pair here
+                for p in zip(w, w[1:]):
+                    counts[p] -= freq[k]
+                    changed.add(p)
+                for p in zip(new, new[1:]):
+                    counts[p] += freq[k]
+                    where.setdefault(p, set()).add(k)
+                    changed.add(p)
+                ws[k] = new
+            counts.pop(pair, None)
+            for p in changed:
+                if counts.get(p, 0) > 0:
+                    heapq.heappush(heap, (-counts[p], p[0], p[1]))
+                elif p in counts:
+                    del counts[p]
 
     # ----------------------------------------------------------------- encode
     def _encode_chunk(self, chunk: str) -> list[int]:
