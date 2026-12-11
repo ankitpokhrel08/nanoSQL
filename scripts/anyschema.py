@@ -147,6 +147,12 @@ def train(args):
           flush=True)
     model, tok = qwen.load(qwen.DEFAULT_MODEL, device)
     shop_schema = shop_schema_text(sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True))
+    # memory: Qwen scores all 152k vocabulary entries at every position (in fp32 for the loss), so a micro-batch of
+    # 4 x 1150 tokens needs ~3 GB just for that and ran out of memory on a T4. Drop the few very long examples.
+    n0 = len(rows)
+    rows = [r for r in rows if len(tok(qwen.prompt_text(r.get("schema", shop_schema), r["question"]) + r["sql"])
+                                   ["input_ids"]) <= args.max_tokens]
+    print(f"dropped {n0 - len(rows)} of {n0} examples longer than {args.max_tokens} tokens", flush=True)
     model = qwen.train_lora(model, tok, shop_schema, rows, device, steps, args.batch_examples, args.micro,
                             warmup=max(10, steps // 20))
     model.save_pretrained(out / "adapter")
@@ -161,6 +167,7 @@ def main():
     ap.add_argument("--epochs", type=float, default=3)
     ap.add_argument("--batch-examples", type=int, default=128)
     ap.add_argument("--micro", type=int, default=16)
+    ap.add_argument("--max-tokens", type=int, default=600, help="train: skip longer examples (GPU memory)")
     ap.add_argument("--name", default="base")
     ap.add_argument("--adapter", default=None, help="LoRA adapter directory (none = the base model)")
     ap.add_argument("--keys", action="store_true", help="add foreign keys to the schema text")
