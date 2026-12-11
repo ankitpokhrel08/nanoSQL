@@ -82,6 +82,8 @@ def main():
             if not (ck_dir.parent / "done").exists():
                 continue  # still training (another GPU's process may be writing it): leave it alone
             name = str(ck_dir.parent.relative_to(RUNS_DIR / args.suite))
+            if args.only and not re.search(args.only, name.split("/")[1]):
+                continue  # another process (other GPU) owns these arms and cleans them up itself
             if suite["KEEP"] == "all":
                 for f in ck_dir.glob("*.pt"):
                     f.unlink() if f.name != "best.pt" else slim(f)
