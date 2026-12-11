@@ -3,6 +3,7 @@
     python scripts/anyschema.py build                          # download Spider, check gold SQL, token lengths
     python scripts/anyschema.py eval --name base               # base Qwen, zero-shot
     python scripts/anyschema.py eval --name shop_lora --adapter <dir>     # M3.5's shop-trained LoRA
+    python scripts/anyschema.py train --arm A --keys           # LoRA on Spider train, then eval (B: + shop pairs)
 
 Results: artifacts/runs/anyschema/<name>/eval.json with
     spider_dev     all 1,034 dev questions (20 databases never in Spider train), each with its own schema
@@ -86,11 +87,12 @@ def build(args):
     print(f"wrote {out}; databases shared by train and dev: {len(overlap)}")
 
 
-def evaluate(args):
+def evaluate(args, model=None, tok=None):
     spider.download()
     device = pick_device("auto")
-    model, tok = qwen.load(qwen.DEFAULT_MODEL, device)
-    if args.adapter:
+    if model is None:
+        model, tok = qwen.load(qwen.DEFAULT_MODEL, device)
+    if args.adapter and not hasattr(model, "peft_config"):
         from peft import PeftModel
 
         model = PeftModel.from_pretrained(model, args.adapter).to(device).eval()
@@ -124,9 +126,41 @@ def evaluate(args):
     print(f"wrote {f}")
 
 
+def train(args):
+    """Arm A: Spider train. Arm B: Spider train + an equal-sized random sample of the M3 shop pairs.
+    ~args.epochs passes over the arm's data (M3's 2000 x 128 would be ~30 passes over Spider: memorising)."""
+    import math
+    import random
+
+    spider.download()
+    device = pick_device("auto")
+    rows = [r for r in spider_rows("train") if run_rows(spider.connect(r["db_id"]), r["sql"])[0]]
+    for r in rows:
+        r["schema"] = spider.schema_text(r["db_id"], args.keys)
+    if args.arm == "B":
+        shop = [json.loads(l) for l in (DATA_DIR / "nl2sql" / "train.jsonl").read_text().splitlines()]
+        rows += random.Random(0).sample(shop, len(rows))  # shop rows use the shared shop schema
+    steps = math.ceil(args.epochs * len(rows) / args.batch_examples)
+    out = RUNS_DIR / "anyschema" / args.name
+    out.mkdir(parents=True, exist_ok=True)
+    print(f"arm {args.arm}: {len(rows)} examples, {steps} steps x {args.batch_examples} (~{args.epochs} passes)",
+          flush=True)
+    model, tok = qwen.load(qwen.DEFAULT_MODEL, device)
+    shop_schema = shop_schema_text(sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True))
+    model = qwen.train_lora(model, tok, shop_schema, rows, device, steps, args.batch_examples, args.micro,
+                            warmup=max(10, steps // 20))
+    model.save_pretrained(out / "adapter")
+    args.adapter = str(out / "adapter")
+    evaluate(args, model=model, tok=tok)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["build", "eval"])
+    ap.add_argument("cmd", choices=["build", "eval", "train"])
+    ap.add_argument("--arm", choices=["A", "B"], default="A")
+    ap.add_argument("--epochs", type=float, default=3)
+    ap.add_argument("--batch-examples", type=int, default=128)
+    ap.add_argument("--micro", type=int, default=16)
     ap.add_argument("--name", default="base")
     ap.add_argument("--adapter", default=None, help="LoRA adapter directory (none = the base model)")
     ap.add_argument("--keys", action="store_true", help="add foreign keys to the schema text")
@@ -134,7 +168,7 @@ def main():
     ap.add_argument("--limit", type=int, default=0, help="first N questions per split (smoke test)")
     ap.add_argument("--batch", type=int, default=16)
     args = ap.parse_args()
-    {"build": build, "eval": evaluate}[args.cmd](args)
+    {"build": build, "eval": evaluate, "train": train}[args.cmd](args)
 
 
 if __name__ == "__main__":

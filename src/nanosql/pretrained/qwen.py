@@ -112,7 +112,8 @@ def train_lora(model, tok, schema: str, train_rows: list[dict], device: str, ste
     n_all = sum(p.numel() for p in model.parameters())
     log(f"LoRA r={r}: {n_train / 1e6:.2f}M trainable of {n_all / 1e6:.0f}M ({100 * n_train / n_all:.2f}%)")
 
-    data = [encode_example(tok, schema, r_["question"], r_["sql"]) for r_ in train_rows]
+    # a row may carry its own schema (M5: every Spider question has its database's schema); else the shared one
+    data = [encode_example(tok, r_.get("schema", schema), r_["question"], r_["sql"]) for r_ in train_rows]
     params = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=lr, weight_decay=0.0)
     cuda = device == "cuda"
