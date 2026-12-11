@@ -1,6 +1,6 @@
 # M4: pretraining our own model on English (+ SQL)
 
-**Status: P1/P2 done (2026-12-11); P3 (SmolLM2) running.** Spec: `docs/milestones/m4-pretraining.md` (local).
+**Status: done (2026-12-11).** Spec: `docs/milestones/m4-pretraining.md` (local).
 
 M3.5 showed M3's bottleneck is English: Qwen2.5-0.5B + LoRA, on the same M3 data, lifted unseen wording from 34% to
 94%. Open question: is Qwen better because it was *pretrained*, or because it is 45x bigger? M4 pretrains **our own**
@@ -53,25 +53,28 @@ Greedy samples at the end (both: grammatical, repetitive, often wrong, as expect
 
 ## Results (execution accuracy, %; mean of 2 seeds, seeds in brackets)
 
-| split | M3 | **P1 English** | **P2 English + SQL** | Qwen few-shot | Qwen + LoRA |
-|---|---|---|---|---|---|
-| val (familiar) | 97.7 | 98.8 | 98.7 | 21.0 | 99.4 |
-| test_phrasing (unseen wording) | 35.1 | **47.9** (45.0 / 50.8) | **66.6** (70.7 / 62.4) | 28.3 | 94.0 |
-| test_template (unseen shape) | 61.0 | 64.9 | 66.1 | 18.9 | 83.3 |
-| Ankit's 100 | 29.0 | **36.0** (34 / 38) | **40.5** (40 / 41) | 34.0 | 66.0 |
-| 22 simple | 56.8 | 59.1 | 65.9 | 63.6 | 81.8 |
-| valid SQL on the 100 | 92 | 87 | 91 | 59 | 94 |
+| split | M3 (11M) | **P1 English** (27M) | **P2 English + SQL** (27M) | SmolLM2-135M + LoRA | SmolLM2-360M + LoRA | Qwen-0.5B + LoRA |
+|---|---|---|---|---|---|---|
+| pretraining tokens | (SQL corpus) | 1B | 1B | ~2T | ~4T | ~18T |
+| val (familiar) | 97.7 | 98.8 | 98.7 | 98.8 | 99.0 | 99.4 |
+| test_phrasing (unseen wording) | 35.1 | **47.9** (45.0 / 50.8) | **66.6** (70.7 / 62.4) | 90.7 | 92.3 | 94.0 |
+| test_template (unseen shape) | 61.0 | 64.9 | 66.1 | 73.7 | 80.9 | 83.3 |
+| Ankit's 100 | 29.0 | **36.0** (34 / 38) | **40.5** (40 / 41) | 42.0 | 52.0 | 66.0 |
+| 22 simple | 56.8 | 59.1 | 65.9 | 72.7 | 77.3 | 81.8 |
+| valid SQL on the 100 | 92 | 87 | 91 | 83 | 85 | 94 |
 
-*(P3 rows: pending)*
+P1/P2: mean of 2 seeds (seeds in brackets). SmolLM2 and Qwen: 1 run each, LoRA r=16 with the M3.5 recipe. Few-shot
+without training (3 examples in the prompt): SmolLM2-135M 2% on the 100, SmolLM2-360M 15%, Qwen 34%; small base
+models can't do the task from examples alone.
 
 **Ankit's 100 by M3.5 tag** (questions correct, seed 1337 / 1338):
 
-| tag | n | M3 | P1 | P2 | Qwen + LoRA |
-|---|---|---|---|---|---|
-| wording | 47 | 27 / 30 | 31 / 36 | 37 / 36 | 46 |
-| missing_pattern | 52 | 0 / 0 | 3 / 2 | 2 / 5 | 19 |
-| ambiguous | 1 | 1 / 0 | 0 / 0 | 1 / 0 | 1 |
-| the 94 not in M3's training data | 94 | 22 / 24 | 28 / 32 | 34 / 35 | 60 |
+| tag | n | M3 | P1 | P2 | SmolLM2-135M | SmolLM2-360M | Qwen + LoRA |
+|---|---|---|---|---|---|---|---|
+| wording | 47 | 27 / 30 | 31 / 36 | 37 / 36 | 39 | 42 | 46 |
+| missing_pattern | 52 | 0 / 0 | 3 / 2 | 2 / 5 | 3 | 10 | 19 |
+| ambiguous | 1 | 1 / 0 | 0 / 0 | 1 / 0 | 0 | 0 | 1 |
+| the 94 not in M3's training data | 94 | 22 / 24 | 28 / 32 | 34 / 35 | 36 | 46 | 60 |
 
 Six of the 100 (H23, H31, H41, H58, H67, H88) appear word for word in M3's training questions; every model gets them
 right, so the last row is the cleaner comparison.
@@ -85,7 +88,7 @@ right, so the last row is the cleaner comparison.
 | P2 on the 100: 40–50%, gaining on missing_pattern | 40.5%; gain mostly on **wording**, ~+1 on missing_pattern | score ✅, reason ❌ |
 | P2 above the 47% template ceiling | 40.5% | ❌ |
 | neither P1 nor P2 reaches Qwen + LoRA's 66% | 36 / 40.5 | ✅ |
-| P3 (SmolLM2-135M) 50–60% | pending | |
+| P3 (SmolLM2-135M) 50–60% | 135M: 42%; 360M: 52% | ❌ for 135M, ✅ for 360M |
 | pretraining samples grammatical but often wrong | yes | ✅ |
 
 ## Findings
@@ -98,7 +101,13 @@ right, so the last row is the cleaner comparison.
    better to new phrasings.
 3. **Qwen is still far ahead.** P2 closes ~30% of the M3 → Qwen gap on the 100 (29 → 40.5 of 66) and ~53% on unseen
    wording. Our model read 1B tokens; Qwen ~18T, SmolLM2 ~2T.
-4. **Seed variance is large on unseen wording** (P2: 70.7 vs 62.4). With 2 seeds, gaps under ~5 points are noise.
+4. **Pretraining vs size (P3).** At 135M, someone else's 2T-token pretraining nearly solves unseen *wording* (90.7%,
+   close to Qwen's 94%) but adds little on the 100 over our P2 (42 vs 40.5): it gets 39 of the 47 wording questions
+   but only 3 of the 52 missing_pattern ones. The missing patterns grow with size: 3 (135M), 10 (360M), 19 (Qwen).
+   So *amount of pretraining* buys wording, and *size* (plus SQL seen in pretraining) buys new query shapes. Our
+   27M P2 is ~2 points behind a 5x bigger model with 2000x more pretraining on the 100, but 24 points behind on
+   unseen wording.
+5. **Seed variance is large on unseen wording** (P2: 70.7 vs 62.4). With 2 seeds, gaps under ~5 points are noise.
 
 ## Examples from Ankit's 100 (P2 seed 1337)
 
@@ -148,6 +157,7 @@ Execution accuracy can't tell a lucky query from a right one.
 - 1B pretraining tokens vs ~2T (SmolLM2) and ~18T (Qwen); our English loss was still falling.
 - Gretel is LLM-generated; its question style may be closer to the test questions than real users'.
 - 100 questions: 1 question = 1 point; 2 seeds per arm, and seeds differ by up to 8 points on unseen wording.
+- SmolLM2 and Qwen were run once (one seed each); P1/P2 twice.
 - P2's SQL mix repeats its data: ~5.4 passes over the SQL text, ~8.8 over Gretel question → SQL.
 
 ## Reproduce
@@ -160,5 +170,5 @@ python scripts/bench_pretrain.py configs/pretrain/m4_english.py          # step 
 python scripts/parallel.py "python scripts/train.py configs/pretrain/m4_english.py" \
                            "python scripts/train.py configs/pretrain/m4_mix.py"   # step 5: 4.1 h on 2 T4s
 python scripts/ablate.py --suite nl2sql M4    # step 6-7: fine-tune 2 seeds + evaluate
-python scripts/trackb.py lora --model HuggingFaceTB/SmolLM2-135M         # P3
+python scripts/trackb.py lora --model HuggingFaceTB/SmolLM2-135M         # P3 (also fewshot, and -360M)
 ```
