@@ -130,7 +130,7 @@ def push(ref: str, slug: str, args) -> None:
         (tmp / "kernel-metadata.json").write_text(json.dumps({
             "id": ref, "title": slug, "code_file": "run.py", "language": "python", "kernel_type": "script",
             "is_private": True, "enable_gpu": gpu, "enable_internet": True,
-            "dataset_sources": [], "competition_sources": [], "kernel_sources": args.kernel_source,
+            "dataset_sources": args.dataset_source, "competition_sources": [], "kernel_sources": args.kernel_source,
         }, indent=2))
         cmd = ["kernels", "push", "-p", str(tmp)]
         if gpu:
@@ -160,6 +160,8 @@ def main():
     ap.add_argument("--poll", type=int, default=30)
     ap.add_argument("--download", default=None, help="regex: download only matching output files (big shards stay "
                                                      "on Kaggle); the run log is always downloaded")
+    ap.add_argument("--dataset-source", action="append", default=[],
+                    help="a Kaggle dataset to mount read-only under /kaggle/input/ (e.g. owner/slug)")
     ap.add_argument("--kernel-source", action="append", default=[],
                     help="another kernel's output to mount read-only at /kaggle/input/<slug>/ (e.g. owner/nanosql-x)")
     args = ap.parse_args()
