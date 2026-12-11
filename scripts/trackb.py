@@ -48,7 +48,7 @@ def main():
     ap.add_argument("--micro", type=int, default=16, help="examples per forward pass (gradient accumulation)")
     ap.add_argument("--shots", type=int, default=3)
     ap.add_argument("--smoke", action="store_true")
-    ap.add_argument("--eval-only", action="store_true", help="lora: load artifacts/runs/trackb/lora/adapter, no training")
+    ap.add_argument("--eval-only", action="store_true", help="lora: load the saved adapter (trackb/[<model>/]lora/adapter), no training")
     ap.add_argument("--splits", nargs="+", default=None, help="subset of splits to score (results are merged)")
     args = ap.parse_args()
     if args.smoke:
@@ -58,7 +58,9 @@ def main():
     schema = schema_text(sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True))
     train = [json.loads(l) for l in (DATA_DIR / "nl2sql" / "train.jsonl").read_text().splitlines()]
     model, tok = qwen.load(args.model, device)
-    out_dir = RUNS_DIR / "trackb" / args.mode
+    # Qwen (M3.5) keeps its original place; other models get their own folder: trackb/smollm2-135m/lora
+    slug = args.model.split("/")[-1].lower()
+    out_dir = RUNS_DIR / "trackb" / (args.mode if args.model == qwen.DEFAULT_MODEL else f"{slug}/{args.mode}")
     (out_dir / "eval").mkdir(parents=True, exist_ok=True)
     log_f = open(out_dir / ("log.txt" if not args.eval_only else "log_eval.txt"), "w")
 
