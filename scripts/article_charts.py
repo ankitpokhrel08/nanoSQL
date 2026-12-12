@@ -1,7 +1,7 @@
 """Charts for the write-up, drawn like notes in a notebook: sketchy bars on graph paper, red-pen circles and notes.
 
     python scripts/article_charts.py          # -> artifacts/article/{1_the_climb,2_what_each_idea_bought,3_harder_questions,
-                                              #    m1_learning_sql, m15_in_context, m2_llama, m3_shapes}.png
+                                              #    m1_learning_sql, m15_in_context, m2_llama, m3_shapes, m4_english}.png
 
 Font: Kalam (Google Fonts, OFL) in artifacts/article/fonts/. Numbers come from the milestone reports; the RL row
 (M7) reads artifacts/runs/anyschema/coder15_rl/eval.json and shows "running" until that file exists.
@@ -397,11 +397,42 @@ def shapes():
     p.save("m3_shapes")
 
 
+# ---------------------------------------------------------------------------
+# M3.5 + M4: English is the bottleneck; same 31k fine-tuning pairs, different pretraining (M4 report results table)
+# ---------------------------------------------------------------------------
+def english():
+    rows = [("M3: our 11M", "no English, only SQL", 35.1, 29),
+            ("Our own 27M", "1B tokens of English (+ SQL)", 66.6, 40.5),
+            ("SmolLM2 135M", "2 trillion tokens", 90.7, 42),
+            ("SmolLM2 360M", "4 trillion tokens", 92.3, 52),
+            ("Qwen2.5 0.5B", "18 trillion tokens", 94, 66)]
+    p = Page()
+    p.title("The missing piece was English", "same 31k question/SQL pairs for every model; only the pretraining differs")
+    x0, scale, y0, rh = 690, 520, 320, 116
+    p.legend(x0, 250, [("known query, new wording", BLUE, False), ("my own questions", RED, False)])
+    for i, (name, sub, a, b) in enumerate(rows):
+        y = y0 + i * rh
+        p.text(190, y + 4, name, 26, bold=True)
+        p.text(190, y + 36, sub, 19, color=SOFT)
+        p.bar(x0, y - 16, scale * a / 100, 28, BLUE)
+        p.text(x0 + scale * a / 100 + 12, y - 2, f"{a:g}%", 21)
+        p.bar(x0, y + 18, scale * b / 100, 28, RED, alpha=0.85)
+        p.text(x0 + scale * b / 100 + 12, y + 32, f"{b:g}%", 23, bold=True)
+    p.circle(x0 + scale * 0.405 + 48, y0 + rh + 36, 108, 42)
+    p.note(1300, y0 + rh + 40, "my own pretraining:\n+12 on real questions", px=21,
+           frm=(1292, y0 + rh + 36), to=(x0 + scale * 0.405 + 106, y0 + rh + 36), rad=0)
+    p.note(1300, y0 + 4 * rh + 50, "the rest of the gap\nis scale: 18,000x more\npretraining text", px=21,
+           frm=(1292, y0 + 4 * rh + 40), to=(x0 + scale * 0.66 + 84, y0 + 4 * rh + 34), rad=0)
+    p.text(190, 952, "LoRA (Hu 2021): train small add-on matrices, keep the big model frozen", 19, color=SOFT)
+    p.save("m4_english")
+
+
 def main():
     learning_sql()
     in_context()
     llama()
     shapes()
+    english()
     rl = rl_result()
     print("RL result:", rl or "not yet: drawing the M7 rows as 'running'")
     the_climb(rl)
