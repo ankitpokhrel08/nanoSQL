@@ -63,8 +63,8 @@ streamlit run src/nanosql/app/web.py        # upload a SQLite file or paste a Po
 python scripts/askdb.py --db my.sqlite      # same thing in the terminal
 ```
 
-The app runs locally on CPU or an Apple GPU (Qwen2.5-Coder-1.5B + our LoRA: about 3 s a question on a laptop). Pick
-up to three models in the sidebar to compare their SQL and results side by side. Every answer shows the exact query
+The app runs locally on CPU or an Apple GPU (Qwen2.5-Coder-1.5B + our LoRA: about 3 s a question on a laptop). Every
+answer shows the exact query
 that ran, translated to your database's dialect by sqlglot, with a Copy button.
 
 Model output is treated as untrusted, so writes are blocked by the database, not by the prompt: a read-only file or
