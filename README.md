@@ -1,81 +1,101 @@
 # nanoSQL
 
-A text-to-SQL language model built from scratch, one paper at a time.
+Ask a database a question in plain English and get back SQL that runs. Built from scratch, one paper at a time,
+then pushed until it was good enough to use.
 
-Every paper becomes a module, a config flag or an experiment on the same codebase, each measured against the one
-before. The database is the referee: a query counts as correct when it executes, and later, when it returns
-the right rows.
+![Execution accuracy by milestone](reports/progress.png)
+
+## The story
+
+nanoSQL started with nothing pretrained. A byte-level BPE tokenizer and an 11.5M GPT-2-style model, both written from
+scratch, learned to write SQL for one toy shop database: **98.6%** of the queries it generated executed (M1). The
+same codebase then grew GPT-3-style in-context learning (M1.5) and a LLaMA-style architecture (M2). In M3 the model
+finally got a question as input. It scored **97%** on questions worded like its training templates, but only **28%**
+on 100 questions written by hand. It had learned which sentence shape maps to which query, not what the words meant.
+
+So the next step was finding the bottleneck before spending GPU hours. Qwen2.5-0.5B, fine-tuned with LoRA on exactly
+the same data, reached **66%** on the hand-written 100, so the missing piece was English (M3.5). Pretraining our own
+27M model on 1B tokens of English moved it from 28% to **40.5%** (M4): real progress, but the rest of the gap is
+scale that a learning project can't afford. From there the project builds on pretrained models. Training on Spider
+(146 databases, each question with its own schema) taught the model to read *any* schema: on 20 databases it has
+never seen, accuracy went from **20% to 48.5%** (M5).
+
+M6 made it useful. Code-pretrained Qwen2.5-Coder models lifted unseen databases to **64% (1.5B) and 67% (3B)** and
+the hand-written shop questions to **90%**. Execution voting (write 9 queries, keep the result most of them agree
+on) adds about 8 points. A local app answers questions over SQLite, Postgres or MySQL, and the database itself refuses
+anything but reading. Read the numbers honestly: about **65% on a database the model has never seen**, and about
+**90% on a database it has training questions for**. Still running: example column values in the prompt, and
+reinforcement learning (GRPO) that rewards queries returning the right rows (M7).
+
+## How it is tested
+
+The database is the referee. A query is correct only if it **returns the same rows as the reference query**, not if it
+looks similar.
+
+| test | what it measures |
+|---|---|
+| **Spider dev** | 1,034 questions over 20 databases kept out of training: does it generalise to a new schema? |
+| **Ankit's 100** | 100 hand-written questions on the shop database, levels 1-4, with a reference answer each (plus 22 simple ones) |
+| **Safety suite** | DROP / DELETE / UPDATE / `SELECT INTO` / lock / sleep attacks against SQLite and a throw-away Postgres server, first through the app and then straight at the engine with the guard skipped |
+| **Unit tests** | 280 in total: tokenizer, model, data, grader, voting, GRPO, database backends |
+
+Every report states its predictions before the run and compares them with the outcome afterwards.
 
 ## Milestones
 
-| | milestone | papers | headline | report |
-|---|---|---|---|---|
-| M1 | GPT-2-style model from scratch | Transformer, GPT-1/2, BPE | **98.6%** valid SQL from an 11.5M model | [report](reports/m1-gpt-from-scratch/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/releases/tag/m1-gpt-from-scratch) |
-| M1.5 | GPT-3 experiments | GPT-3, Chan 2022, Kaplan 2020 | ICL **13% → 99.6%** from bursty data alone; data floor at about 11.5M params | [report](reports/m1.5-gpt3-experiments/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m1.5-gpt3-experiments) |
-| M2 | GPT-2 style → nanoLLaMA | Pre-LN, RMSNorm, SwiGLU, RoPE, GQA, KV cache | ties on loss; reaches the floor **~300 steps sooner**, ICL ~300 steps sooner, **3× smaller** KV cache | [report](reports/m2-nanollama/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m2) |
-| M3 | First question → SQL | (template data, loss masking) | **97%** on template-like questions, **9%** on 176 hand-written ones | [report](reports/m3-question-to-sql/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m3) |
-| M3.5 | Diagnostics | LoRA | Qwen2.5-0.5B + LoRA on the same data: unseen wording **34% → 94%**. Bottleneck is English | [report](reports/m3.5-diagnostics/) |
-| M4 | Pretrain our own 27M on English (+ SQL) | LLaMA-style pretraining | 1B tokens: unseen wording **35% → 67%** (English + SQL) | [report](reports/m4-pretraining/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m4) |
-| M5 | Any schema | Spider | Qwen2.5-0.5B + LoRA on unseen databases: **20% → 48.5%** (56.5% with execution voting) | [report](reports/m5-any-schema/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m5) |
-
-In progress (M6, [report](reports/m6-production/)): Qwen2.5-Coder-3B + LoRA reaches **67.4%** on Spider dev and
-**90%** on the 100 hand-written shop questions; execution voting adds +8 on the 0.5B. Next: sample values in the schema.
+| | milestone | headline | report |
+|---|---|---|---|
+| M1 | GPT-2-style model from scratch | **98.6%** valid SQL from an 11.5M model | [report](reports/m1-gpt-from-scratch/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/releases/tag/m1-gpt-from-scratch) |
+| M1.5 | GPT-3 experiments | in-context learning **13% → 99.6%** from bursty data alone | [report](reports/m1.5-gpt3-experiments/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m1.5-gpt3-experiments) |
+| M2 | GPT-2 → nanoLLaMA | RMSNorm, SwiGLU, RoPE, GQA: same loss **~300 steps sooner**, **3× smaller** KV cache | [report](reports/m2-nanollama/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m2) |
+| M3 | First question → SQL | **97%** on template wording, **28%** on hand-written questions | [report](reports/m3-question-to-sql/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m3) |
+| M3.5 | Diagnostics | Qwen 0.5B + LoRA on the same data: **66%**. The bottleneck is English | [report](reports/m3.5-diagnostics/) |
+| M4 | Pretrain our own 27M on English | 1B tokens: hand-written **28% → 40.5%** | [report](reports/m4-pretraining/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m4) |
+| M5 | Any schema (Spider) | unseen databases **20% → 48.5%** | [report](reports/m5-any-schema/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m5) |
+| M6 | Production | Coder 1.5B / 3B: unseen **64% / 67%**, hand-written **90%**; voting; safe local app | [report](reports/m6-production/) |
+| M7 | Reinforcement learning | GRPO with an execution reward. *Running* | |
 
 ## Ask your own database
 
-Qwen2.5-Coder-1.5B + the M6 LoRA (base read from the adapter; ~3 s a question on a Mac, Coder-3B also works), running locally (CPU / Apple GPU). SQLite, Postgres or MySQL; always read-only.
-
 ```bash
 uv pip install -e ".[trackb,app]"
-streamlit run src/nanosql/app/web.py                                    # web UI: upload SQLite or paste a URL
-python scripts/askdb.py --db my.sqlite --adapter <lora dir> --vote 8    # CLI
+streamlit run src/nanosql/app/web.py        # upload a SQLite file or paste a Postgres / MySQL URL
+python scripts/askdb.py --db my.sqlite      # same thing in the terminal
 ```
 
-The adapter comes from `scripts/anyschema.py train --arm B --keys --model Qwen/Qwen2.5-Coder-1.5B --grad-ckpt` (Kaggle, ~3.5 h on a T4).
+The app runs locally on CPU or an Apple GPU (Qwen2.5-Coder-1.5B + our LoRA: about 3 s a question on a laptop). Pick
+up to three models in the sidebar to compare their SQL and results side by side. Every answer shows the exact query
+that ran, translated to your database's dialect by sqlglot, with a Copy button.
 
-Model output is untrusted, so writes are blocked by the database, not by the prompt: read-only file / `READ ONLY`
-transaction, a sqlglot guard (one SELECT; no `INTO`, `FOR UPDATE`, DML in CTEs, file or sleep functions), timeout,
-row cap, rollback. The model writes SQLite; sqlglot translates to Postgres / MySQL. Use a SELECT-only database user
-anyway: the app warns if yours can write.
+Model output is treated as untrusted, so writes are blocked by the database, not by the prompt: a read-only file or
+`READ ONLY` transaction, a guard that allows exactly one SELECT (no `INTO`, `FOR UPDATE`, DML inside CTEs, file or
+sleep functions), a timeout, a row cap and a rollback after every query. Use a SELECT-only database user anyway; the
+app warns if yours can write.
 
 ## Setup
 
 ```bash
-uv venv && uv pip install -e ".[dev]"     # extras: notebook, wandb
-pytest                                    # 272 tests (Postgres ones start a throw-away server if initdb exists)
+uv venv && uv pip install -e ".[dev]"     # extras: notebook, wandb, trackb (Qwen + LoRA), app
+pytest                                    # Postgres tests start a throw-away server if initdb is installed
 ```
 
-Ask questions (M3): `python scripts/ask.py --ckpt <M3 checkpoint>`.
-
-## Try the M1 model
+Training runs on Kaggle GPUs. [`kaggle/run.py`](kaggle/run.py) bundles the code into a private kernel, runs the given
+commands on a T4 and merges the remote `artifacts/` back into the local one. Configs are plain Python files and every
+field can be overridden from the command line. Each report lists the exact commands behind its numbers.
 
 ```bash
-python scripts/build_data.py --n 1000     # shop.db (generated queries need it to run)
+python kaggle/run.py --name coder15 \
+  "python scripts/anyschema.py train --arm B --keys --model Qwen/Qwen2.5-Coder-1.5B --grad-ckpt --name coder15_B"
+```
+
+To try the from-scratch M1 model (attached to its release):
+
+```bash
+python scripts/build_data.py --n 1000     # shop.db: generated queries need it to run
 mkdir -p artifacts/runs/pretrain/gpt2_sql/checkpoints artifacts/tokenizers
 gh release download m1-gpt-from-scratch -p model.pt -O artifacts/runs/pretrain/gpt2_sql/checkpoints/best.pt
 gh release download m1-gpt-from-scratch -p sql_2048.json -O artifacts/tokenizers/sql_2048.json
-
-python scripts/generate.py                # interactive: type a prefix, get SQL + rows
-python scripts/generate.py --prompt "SELECT c.city" -n 5
-```
-
-Or open [`notebooks/gpt2_sql.ipynb`](notebooks/gpt2_sql.ipynb) (`uv pip install -e ".[notebook]"`). It covers
-completion, temperature, tokenization, next-token probabilities and in-context copying.
-
-## How runs work
-
-- **Configs** are plain Python files. Every field can be overridden from the command line:
-  `python scripts/train.py configs/pretrain/gpt2_sql.py --max_steps=500`.
-- **Run outputs** go to `artifacts/runs/<config path>/`: the resolved config, `log.jsonl`, checkpoints and samples.
-  Each report lists the exact commands that produced its numbers.
-- **GPU runs** use Kaggle. [`kaggle/run.py`](kaggle/run.py) bundles the code into a private kernel, runs the
-  commands on a T4, and merges the remote `artifacts/` back into the local one. The token goes in
-  `.kaggle/access_token`.
-
-```bash
-python kaggle/run.py --name gpt2-sql \
-  "python scripts/build_data.py" "python scripts/train_tokenizer.py" \
-  "python scripts/train.py configs/pretrain/gpt2_sql.py"
+python scripts/generate.py                # type a prefix, get SQL + its rows
 ```
 
 ## Layout
@@ -83,20 +103,16 @@ python kaggle/run.py --name gpt2-sql \
 ```
 src/nanosql/
   tokenizer/     byte-level BPE
-  model/         one concept per file: config (flags + gpt2/llama presets), attention (MHA/GQA), mlp, swiglu,
-                 rmsnorm, rope, kv_cache, block, gpt
-  data/          shop.db, SQL generator, bursty documents, question -> SQL pairs (nl2sql), pretraining text, Spider
+  model/         one concept per file: attention (MHA/GQA), mlp, swiglu, rmsnorm, rope, kv_cache, block, gpt
+  data/          shop.db, SQL generator, question -> SQL pairs, pretraining text, Spider
   training/      pretraining loop
-  evaluation/    execution-based validity, ICL probe, log-prob scoring, question -> SQL accuracy, voting
-  pretrained/    Qwen / SmolLM2 + LoRA
-  app/           safe DB backends (SQLite / Postgres / MySQL), engine, Streamlit UI
-  viz.py         shared plot style
-configs/         pretrain/ · scaling/ · arch/ (M2) · nl2sql/ (M3, M4)
-scripts/         CLIs: build data, train, evaluate, generate, experiments, plots
-reports/         one write-up per milestone, with its charts
-data/human_test/ hand-written test questions (M3)
-notebooks/       interactive exploration of a trained model
+  evaluation/    execution grading, ICL probe, voting
+  pretrained/    Qwen + LoRA fine-tuning, GRPO
+  app/           safe database backends (SQLite / Postgres / MySQL), engine, Streamlit UI
+configs/         pretrain/ · scaling/ · arch/ · nl2sql/
+scripts/         build data, train, evaluate, ask, plots
+reports/         one write-up per milestone, with charts
+data/human_test/ hand-written test questions
 kaggle/          run any pipeline on a Kaggle GPU
 tests/
-artifacts/       generated data, tokenizers, runs, experiments (gitignored)
 ```
