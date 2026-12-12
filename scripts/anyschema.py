@@ -22,7 +22,7 @@ from collections import Counter, defaultdict
 from nanosql.data import spider
 from nanosql.data.human_test import load_human, load_simple
 from nanosql.data.nl2sql import schema_text as shop_schema_text
-from nanosql.evaluation.nl2sql_eval import run_rows, score_predictions
+from nanosql.evaluation.nl2sql_eval import run_rows, score_predictions, vote
 from nanosql.evaluation.sql_validity import classify_level, connect_readonly
 from nanosql.paths import DATA_DIR, DB_PATH, RUNS_DIR
 from nanosql.pretrained import qwen
@@ -56,21 +56,6 @@ def score_by_db(rows: list[dict], preds: list[str]) -> dict:
             "valid": rate(tot, "valid"), "by_level": {k: {"n": c["n"], "exec_acc": rate(c, "exec_acc")}
                                                      for k, c in sorted(lv.items())},
             "by_db": per_db, "correct_ids": correct}
-
-
-def vote(con, cands: list[str]) -> str:
-    """Execution voting: run every candidate, drop the ones that error, and return one from the largest group that
-    returns the same rows. Ties go to the earliest candidate (cands[0] is the greedy answer). None run: greedy."""
-    groups = {}
-    for c in cands:
-        ok, res = run_rows(con, c)
-        if ok:
-            key = tuple(sorted(map(repr, res)))
-            groups.setdefault(key, []).append(c)
-    if not groups:
-        return cands[0]
-    best = max(groups.values(), key=len)  # max keeps the first of equal-sized groups: insertion order = earliest
-    return best[0]
 
 
 def build(args):

@@ -35,6 +35,22 @@ def run_rows(con, sql: str, timeout_s: float = 2.0, max_rows: int = 5000):
     return True, [tuple(round(v, 4) if isinstance(v, float) else v for v in r) for r in rows]
 
 
+def vote(con, cands: list[str], run=None) -> str:
+    """Execution voting: run every candidate, drop the ones that error, and return one from the largest group that
+    returns the same rows (M6). Ties go to the earliest candidate (cands[0] is the greedy answer). None run: greedy."""
+    run = run or run_rows  # run(con, sql) -> (ok, rows); the app passes its locked-down runner
+    groups = {}
+    for c in cands:
+        ok, res = run(con, c)
+        if ok:
+            key = tuple(sorted(map(repr, res)))
+            groups.setdefault(key, []).append(c)
+    if not groups:
+        return cands[0]
+    best = max(groups.values(), key=len)  # max keeps the first of equal-sized groups: insertion order = earliest
+    return best[0]
+
+
 def order_key(sql: str) -> str | None:
     """The outer query's sort expression: the last ORDER BY (an earlier one may sit inside a subquery)."""
     i = sql.upper().rfind("ORDER BY")

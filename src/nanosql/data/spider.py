@@ -62,17 +62,9 @@ def connect(db_id: str) -> sqlite3.Connection:
 @lru_cache(maxsize=None)
 def schema_text(db_id: str, keys: bool = False) -> str:
     """One line per table: name(col, col, ...). keys=True appends the foreign keys: "-- concert.stadium_id = stadium.stadium_id"."""
-    con = connect(db_id)
-    tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
-    lines = []
-    for t in tables:
-        cols = [r[1] for r in con.execute('PRAGMA table_info("%s")' % t)]
-        lines.append(f"{t}({', '.join(cols)})")
-    if keys:
-        for t in tables:
-            for r in con.execute('PRAGMA foreign_key_list("%s")' % t):
-                lines.append(f"-- {t}.{r[3]} = {r[2]}.{r[4]}")
-    return "\n".join(lines)
+    from nanosql.app.db import schema_of
+
+    return schema_of(connect(db_id), keys)
 
 
 def load(split: str) -> list[dict]:

@@ -1,0 +1,64 @@
+"""Ask any SQLite database a question in English, locally (M6). The model writes SQL; the app runs it read-only.
+
+    python scripts/askdb.py --db path/to/my.sqlite --adapter artifacts/models/m5_B/adapter              # interactive
+    python scripts/askdb.py --db my.sqlite --adapter ... -q "how many orders were placed in 2024?"
+    python scripts/askdb.py --db my.sqlite --adapter ... --vote 8      # slower, more accurate (execution voting)
+
+Always shows the SQL it ran: the answer is only as good as that query, so read it.
+"""
+
+import argparse
+
+from nanosql.app.db import open_db
+from nanosql.app.engine import Engine
+from nanosql.pretrained import qwen
+
+
+def show(ans, max_rows: int = 20) -> None:
+    print(f"SQL: {ans.sql}")
+    r = ans.result
+    if not r.ok:
+        print(f"  (does not run: {r.error})")
+        return
+    rows = r.rows[:max_rows]
+    cells = [[str(v) for v in row] for row in rows]
+    widths = [max([len(c)] + [len(x[i]) for x in cells]) for i, c in enumerate(r.columns)]
+    print("  " + " | ".join(c.ljust(w) for c, w in zip(r.columns, widths)))
+    print("  " + "-+-".join("-" * w for w in widths))
+    for x in cells:
+        print("  " + " | ".join(v.ljust(w) for v, w in zip(x, widths)))
+    more = len(r.rows) > max_rows or r.truncated
+    print(f"  ({len(r.rows)}{'+' if r.truncated else ''} rows{', first ' + str(max_rows) + ' shown' if more else ''};"
+          f" {ans.seconds:.1f}s)")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--db", required=True, help="SQLite file (opened read-only)")
+    ap.add_argument("--model", default=qwen.DEFAULT_MODEL)
+    ap.add_argument("--adapter", default=None, help="LoRA adapter dir from scripts/anyschema.py train")
+    ap.add_argument("--vote", type=int, default=0, help="sample N extra answers and vote by result")
+    ap.add_argument("--device", default="auto")
+    ap.add_argument("-q", "--question", default=None)
+    ap.add_argument("--show-schema", action="store_true")
+    args = ap.parse_args()
+    con = open_db(args.db)
+    eng = Engine(args.model, args.adapter, args.device)
+    if args.show_schema:
+        print(eng.schema(con))
+    if args.question:
+        show(eng.ask(con, args.question, args.vote))
+        return
+    print(f"ask {args.db} a question; empty line or :q to quit")
+    while True:
+        try:
+            q = input("\n> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if not q or q == ":q":
+            break
+        show(eng.ask(con, q, args.vote))
+
+
+if __name__ == "__main__":
+    main()
