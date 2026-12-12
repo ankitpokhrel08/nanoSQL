@@ -1,7 +1,7 @@
 """Charts for the write-up, drawn like notes in a notebook: sketchy bars on graph paper, red-pen circles and notes.
 
     python scripts/article_charts.py          # -> artifacts/article/{1_the_climb,2_what_each_idea_bought,3_harder_questions,
-                                              #    m1_learning_sql, m15_in_context, m2_llama}.png
+                                              #    m1_learning_sql, m15_in_context, m2_llama, m3_shapes}.png
 
 Font: Kalam (Google Fonts, OFL) in artifacts/article/fonts/. Numbers come from the milestone reports; the RL row
 (M7) reads artifacts/runs/anyschema/coder15_rl/eval.json and shows "running" until that file exists.
@@ -362,10 +362,46 @@ def llama():
     p.save("m2_llama")
 
 
+# ---------------------------------------------------------------------------
+# M3: question -> SQL on one database; great on familiar wording, poor on real questions (M3 + M3.5 reports)
+# ---------------------------------------------------------------------------
+def shapes():
+    rows = [("Worded like training", "held-out questions from the same templates", 97.7),
+            ("A new kind of query", "templates mixed in new ways", 61),
+            ("Known query, new wording", "phrasings it never trained on", 35),
+            ("My own questions", "100 questions I wrote by hand", 28)]
+    p = Page()
+    p.title("My first question-to-SQL model", "11M parameters, one shop database, 31k generated question/SQL pairs")
+    x0, scale, y0, rh = 690, 520, 300, 104
+    for i, (name, sub, v) in enumerate(rows):
+        y = y0 + i * rh
+        p.text(190, y, name, 26, bold=True)
+        p.text(190, y + 32, sub, 18, color=SOFT)
+        p.bar(x0, y - 14, scale * v / 100, 32, BLUE if i < 3 else RED)
+        p.text(x0 + scale * v / 100 + 12, y + 2, f"{v:g}%", 24, bold=True)
+    p.note(1300, y0 - 10, "almost perfect on\nfamiliar sentences", px=21, to=(x0 + scale * 0.977 + 96, y0 + 2), rad=0.2)
+    p.circle(x0 + scale * 0.28 + 44, y0 + 3 * rh + 2, 96, 56)
+    p.note(1300, y0 + 2.7 * rh, "it learned sentence\nshapes, not English", px=22,
+           to=(x0 + scale * 0.28 + 96, y0 + 3 * rh - 8), rad=0.2)
+
+    # two real mistakes
+    def mistake(y, q, sql, why):
+        p.ax.add_patch(sketchy(Rectangle((190, y), 1360, 96, facecolor="#FFFFFF", edgecolor=INK, lw=1.6, zorder=5)))
+        p.text(212, y + 28, q, 22, bold=True)
+        p.ax.text(212, y + 66, sql, fontsize=pt(16), family="DejaVu Sans Mono", color=SOFT, va="center", zorder=6)
+        p.text(1530, y + 48, why, 22, color=RED, ha="right")
+
+    mistake(726, "\"average salary in IT\"", "SELECT AVG(salary) FROM employees WHERE city = 'IT'", "IT is a city?!")
+    mistake(840, "\"How many employees work in the IT department?\"",
+            "SELECT e.name FROM employees e JOIN departments d ... WHERE d.name = 'IT'", "listed, didn't count")
+    p.save("m3_shapes")
+
+
 def main():
     learning_sql()
     in_context()
     llama()
+    shapes()
     rl = rl_result()
     print("RL result:", rl or "not yet: drawing the M7 rows as 'running'")
     the_climb(rl)
