@@ -1,8 +1,9 @@
-"""Question -> SQL -> rows for any SQLite database, on a laptop (M6).
+"""Question -> SQL -> rows for SQLite, Postgres or MySQL, on a laptop (M6).
 
-    eng = Engine(adapter="artifacts/models/m5_B/adapter")          # base model + our LoRA, loaded once
-    ans = eng.ask(con, "How many dogs are owned by female students?", vote=8)
-    ans.sql, ans.result.rows, ans.candidates
+    eng = Engine(adapter="artifacts/runs/anyschema/spider_B/adapter")      # base model + our LoRA, loaded once
+    db = open_db("pets.sqlite")                                             # or postgresql://..., mysql://...
+    ans = eng.ask(db, "How many dogs are owned by female students?", vote=8)
+    ans.sql (as run, in the database's dialect), ans.result.rows, ans.candidates (as the model wrote them)
 
 The prompt is the M5 training prompt (schema with foreign keys + question), so any adapter from
 scripts/anyschema.py works here unchanged. vote=N samples N more answers and keeps the one whose *result* most
@@ -12,7 +13,7 @@ candidates agree on (errors are dropped), which also replaces an answer that doe
 import time
 from dataclasses import dataclass, field
 
-from nanosql.app.db import Result, run_query, schema_of
+from nanosql.app.db import Database, Result
 from nanosql.evaluation.nl2sql_eval import vote as vote_by_result
 from nanosql.pretrained import qwen
 from nanosql.training.pretrain import pick_device
@@ -35,20 +36,16 @@ class Engine:
 
             # merge the LoRA into the weights: same answers, faster generation (no extra adapter matmuls)
             self.model = PeftModel.from_pretrained(self.model, adapter).merge_and_unload().eval()
-        self._schemas = {}
 
-    def schema(self, con) -> str:
-        if id(con) not in self._schemas:
-            self._schemas[id(con)] = schema_of(con, keys=True)
-        return self._schemas[id(con)]
-
-    def ask(self, con, question: str, vote: int = 0) -> Answer:
+    def ask(self, db: Database, question: str, vote: int = 0) -> Answer:
+        """The model writes SQLite-style SQL; db.run translates it to the database's dialect, guards and runs it."""
         t0 = time.time()
-        prompt = qwen.prompt_text(self.schema(con), question)
+        prompt = qwen.prompt_text(db.schema(keys=True), question)
         sql = qwen.generate(self.model, self.tok, [prompt], self.device, batch_size=1)[0]
         cands = [sql]
         if vote:
             cands += qwen.sample(self.model, self.tok, [prompt], self.device, n=vote, batch_size=1)[0]
-            run = lambda c, s: (lambda r: (r.ok, r.rows))(run_query(c, s, timeout_s=2.0))
-            sql = vote_by_result(con, cands, run=run)
-        return Answer(sql, run_query(con, sql), cands, time.time() - t0)
+            run = lambda d, s: (lambda r: (r.ok, r.rows))(d.run(s, timeout_s=2.0))
+            sql = vote_by_result(db, cands, run=run)
+        res = db.run(sql)
+        return Answer(res.sql or sql, res, cands, time.time() - t0)

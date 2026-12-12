@@ -15,6 +15,8 @@ notebook = ["ipykernel", "pandas"]
 wandb = ["wandb"]
 # Track B: pretrained-model control (Qwen2.5 + LoRA), M3.5
 trackb = ["transformers>=4.45", "peft>=0.13", "accelerate"]
+# M6 local app: translate SQL to other dialects; Postgres / MySQL drivers
+app = ["sqlglot>=25", "psycopg[binary]>=3.1", "pymysql>=1.1"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
