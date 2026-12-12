@@ -102,7 +102,7 @@ def evaluate(args, model=None, tok=None):
         model = PeftModel.from_pretrained(model, args.adapter).to(device).eval()
     out = RUNS_DIR / "anyschema" / args.name
     out.mkdir(parents=True, exist_ok=True)
-    shop = shop_schema(args)
+    shop = shop_prompt_schema(args)
     dev = spider_rows("dev")
     runnable = [r for r in dev if run_rows(spider.connect(r["db_id"]), r["sql"])[0]]  # a few Spider golds fail in SQLite
     print(f"spider dev: {len(runnable)}/{len(dev)} gold queries run", flush=True)
@@ -148,7 +148,7 @@ def evaluate(args, model=None, tok=None):
     print(f"wrote {f}")
 
 
-def shop_schema(args) -> str:
+def shop_prompt_schema(args) -> str:
     """Shop prompt schema. M5 arms: the plain M3 text (no keys). --values arms: keys + values like any other database,
     so shop rows look exactly like what the app shows the model for shop.db."""
     con = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
@@ -181,7 +181,7 @@ def train(args):
     print(f"arm {args.arm}: {len(rows)} examples, {steps} steps x {args.batch_examples} (~{args.epochs} passes)",
           flush=True)
     model, tok = qwen.load(args.model, device)
-    shop_schema = shop_schema(args)
+    shop_schema = shop_prompt_schema(args)
     # memory: Qwen scores all 152k vocabulary entries at every position (in fp32 for the loss), so a micro-batch of
     # 4 x 1150 tokens needs ~3 GB just for that and ran out of memory on a T4. Drop the few very long examples.
     n0 = len(rows)
