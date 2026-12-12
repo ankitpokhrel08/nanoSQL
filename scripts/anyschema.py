@@ -4,6 +4,8 @@
     python scripts/anyschema.py eval --name base               # base Qwen, zero-shot
     python scripts/anyschema.py eval --name shop_lora --adapter <dir>     # M3.5's shop-trained LoRA
     python scripts/anyschema.py train --arm A --keys           # LoRA on Spider train, then eval (B: + shop pairs)
+    python scripts/anyschema.py eval --name spider_B --adapter <dir> --keys --vote 8      # + execution voting
+    python scripts/anyschema.py train --arm B --keys --model Qwen/Qwen2.5-Coder-1.5B --grad-ckpt --name coder15_B
 
 Results: artifacts/runs/anyschema/<name>/eval.json with
     spider_dev     all 1,034 dev questions (20 databases never in Spider train), each with its own schema
@@ -56,6 +58,21 @@ def score_by_db(rows: list[dict], preds: list[str]) -> dict:
             "by_db": per_db, "correct_ids": correct}
 
 
+def vote(con, cands: list[str]) -> str:
+    """Execution voting: run every candidate, drop the ones that error, and return one from the largest group that
+    returns the same rows. Ties go to the earliest candidate (cands[0] is the greedy answer). None run: greedy."""
+    groups = {}
+    for c in cands:
+        ok, res = run_rows(con, c)
+        if ok:
+            key = tuple(sorted(map(repr, res)))
+            groups.setdefault(key, []).append(c)
+    if not groups:
+        return cands[0]
+    best = max(groups.values(), key=len)  # max keeps the first of equal-sized groups: insertion order = earliest
+    return best[0]
+
+
 def build(args):
     spider.download()
     report = {}
@@ -91,7 +108,7 @@ def evaluate(args, model=None, tok=None):
     spider.download()
     device = pick_device("auto")
     if model is None:
-        model, tok = qwen.load(qwen.DEFAULT_MODEL, device)
+        model, tok = qwen.load(args.model, device)
     if args.adapter and not hasattr(model, "peft_config"):
         from peft import PeftModel
 
@@ -113,17 +130,41 @@ def evaluate(args, model=None, tok=None):
         prompts = [qwen.prompt_text(spider.schema_text(r["db_id"], args.keys) if "db_id" in r else shop, r["question"])
                    for r in rows]
         preds = qwen.generate(model, tok, prompts, device, batch_size=args.batch)
-        m = score_by_db(rows, preds) if name.startswith("spider") else score_predictions(connect_readonly(), rows, preds)
+        score = (lambda ps: score_by_db(rows, ps)) if name.startswith("spider") else \
+            (lambda ps: score_predictions(connect_readonly(), rows, ps))
+        m = score(preds)
         m["predictions"] = [{"id": r["id"], "db": r.get("db_id"), "question": r["question"], "gold": r["sql"], "pred": p}
                             for r, p in zip(rows, preds)]
+        report(args.name, name, m, t0)
+        if args.vote:
+            # greedy + N samples per question; the database picks the answer most candidates agree on
+            t0 = time.time()
+            samples = qwen.sample(model, tok, prompts, device, n=args.vote, batch_size=max(1, args.batch // 4))
+            cons = [spider.connect(r["db_id"]) if "db_id" in r else connect_readonly() for r in rows]
+            cands = [[p, *s] for p, s in zip(preds, samples)]
+            voted = [vote(c, cs) for c, cs in zip(cons, cands)]
+            m["vote"] = {k: v for k, v in score(voted).items() if k not in ("failures", "by_db")}
+            # oracle: some candidate is right (upper bound for any way of choosing among them)
+            any_ok = set()
+            for k in range(len(cands[0])):
+                any_ok |= set(score([c[k] for c in cands])["correct_ids"])
+            m["vote"]["oracle_exec_acc"] = len(any_ok) / len(rows)
+            for p, v, cs in zip(m["predictions"], voted, cands):
+                p["voted"], p["candidates"] = v, cs
+            report(args.name, name + "+vote", m["vote"], t0)
+            print(f"   oracle (any of {len(cands[0])} candidates right): {100 * m['vote']['oracle_exec_acc']:.1f}%",
+                  flush=True)
         results[name] = m
-        lv = "  ".join(f"L{k} {100 * v['exec_acc']:.0f}%" for k, v in m["by_level"].items())
-        print(f"{args.name}: {name:11s} n={m['n']:5d}  exec {100 * m['exec_acc']:5.1f}%  valid {100 * m['valid']:5.1f}%"
-              f"  | {lv}  ({time.time() - t0:.0f}s)", flush=True)
     f = out / "eval.json"
     old = json.loads(f.read_text()) if f.exists() else {}
     f.write_text(json.dumps({**old, **results}, indent=2))
     print(f"wrote {f}")
+
+
+def report(run: str, split: str, m: dict, t0: float):
+    lv = "  ".join(f"L{k} {100 * v['exec_acc']:.0f}%" for k, v in m["by_level"].items())
+    print(f"{run}: {split:16s} n={m['n']:5d}  exec {100 * m['exec_acc']:5.1f}%  valid {100 * m['valid']:5.1f}%"
+          f"  | {lv}  ({time.time() - t0:.0f}s)", flush=True)
 
 
 def train(args):
@@ -145,7 +186,7 @@ def train(args):
     out.mkdir(parents=True, exist_ok=True)
     print(f"arm {args.arm}: {len(rows)} examples, {steps} steps x {args.batch_examples} (~{args.epochs} passes)",
           flush=True)
-    model, tok = qwen.load(qwen.DEFAULT_MODEL, device)
+    model, tok = qwen.load(args.model, device)
     shop_schema = shop_schema_text(sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True))
     # memory: Qwen scores all 152k vocabulary entries at every position (in fp32 for the loss), so a micro-batch of
     # 4 x 1150 tokens needs ~3 GB just for that and ran out of memory on a T4. Drop the few very long examples.
@@ -154,7 +195,8 @@ def train(args):
                                    ["input_ids"]) <= args.max_tokens]
     print(f"dropped {n0 - len(rows)} of {n0} examples longer than {args.max_tokens} tokens", flush=True)
     model = qwen.train_lora(model, tok, shop_schema, rows, device, steps, args.batch_examples, args.micro,
-                            warmup=max(10, steps // 20))
+                            warmup=max(10, steps // 20), grad_ckpt=args.grad_ckpt,
+                            max_hours=args.max_hours)
     model.save_pretrained(out / "adapter")
     args.adapter = str(out / "adapter")
     evaluate(args, model=model, tok=tok)
@@ -169,6 +211,10 @@ def main():
     ap.add_argument("--micro", type=int, default=16)
     ap.add_argument("--max-tokens", type=int, default=600, help="train: skip longer examples (GPU memory)")
     ap.add_argument("--name", default="base")
+    ap.add_argument("--model", default=qwen.DEFAULT_MODEL, help="HF base model, e.g. Qwen/Qwen2.5-Coder-1.5B")
+    ap.add_argument("--grad-ckpt", action="store_true", help="train: gradient checkpointing (bigger models)")
+    ap.add_argument("--max-hours", type=float, default=0, help="train: cut steps to fit this time budget")
+    ap.add_argument("--vote", type=int, default=0, help="eval: also sample N answers per question, vote by result")
     ap.add_argument("--adapter", default=None, help="LoRA adapter directory (none = the base model)")
     ap.add_argument("--keys", action="store_true", help="add foreign keys to the schema text")
     ap.add_argument("--splits", nargs="+", default=None)

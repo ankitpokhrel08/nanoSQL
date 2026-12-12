@@ -76,6 +76,26 @@ def generate(model, tok, prompts: list[str], device: str, batch_size: int = 32, 
     return res
 
 
+@torch.no_grad()
+def sample(model, tok, prompts: list[str], device: str, n: int = 8, temperature: float = 0.7, batch_size: int = 8,
+           max_new: int = 128, seed: int = 0) -> list[list[str]]:
+    """n sampled answers per prompt (for execution voting). Same cut at the first newline as generate()."""
+    model.eval()
+    torch.manual_seed(seed)
+    order = sorted(range(len(prompts)), key=lambda i: len(prompts[i]))
+    res = [None] * len(prompts)
+    for b in range(0, len(order), batch_size):
+        idx = order[b : b + batch_size]
+        enc = tok([prompts[i] for i in idx], return_tensors="pt", padding=True).to(device)
+        gen = model.generate(**enc, max_new_tokens=max_new, do_sample=True, temperature=temperature, top_p=0.95,
+                             num_return_sequences=n, pad_token_id=tok.pad_token_id)
+        outs = [tok.decode(row, skip_special_tokens=True).split("\n")[0].strip()
+                for row in gen[:, enc["input_ids"].shape[1]:]]
+        for j, i in enumerate(idx):
+            res[i] = outs[j * n : (j + 1) * n]
+    return res
+
+
 def encode_example(tok, schema: str, question: str, sql: str) -> tuple[list[int], list[int]]:
     """-> (input ids, labels). Labels are IGNORE on the prompt: the loss is on the SQL and the end token only."""
     p = tok(prompt_text(schema, question), add_special_tokens=False)["input_ids"]
@@ -97,12 +117,20 @@ def collate(batch: list[tuple[list[int], list[int]]], pad_id: int, device: str):
 
 
 def train_lora(model, tok, schema: str, train_rows: list[dict], device: str, steps: int, batch: int = 128,
-               micro: int = 16, lr: float = 2e-4, warmup: int = 100, r: int = 16, log=print, seed: int = 0):
+               micro: int = 16, lr: float = 2e-4, warmup: int = 100, r: int = 16, log=print, seed: int = 0,
+               grad_ckpt: bool = False, max_hours: float = 0):
     """LoRA on attention + MLP. `steps` x `batch` examples, the same example budget as the M3 recipe.
-    fp16 base weights; adapters kept in fp32 and trained under fp16 autocast + GradScaler (as our T4 runs)."""
+    fp16 base weights; adapters kept in fp32 and trained under fp16 autocast + GradScaler (as our T4 runs).
+    grad_ckpt: recompute activations in the backward pass (bigger models fit a T4's 15 GB, ~30% slower).
+    max_hours: after 10 steps, if the run would take longer, cut `steps` to fit (the cosine schedule follows), so a
+    slow big model still finishes inside Kaggle's 12 h session instead of losing everything."""
     from peft import LoraConfig, get_peft_model
 
     torch.manual_seed(seed)
+    if grad_ckpt:
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        model.enable_input_require_grads()
+        model.config.use_cache = False
     model = get_peft_model(model, LoraConfig(r=r, lora_alpha=2 * r, lora_dropout=0.05, target_modules=LORA_TARGETS,
                                              task_type="CAUSAL_LM"))
     for p in model.parameters():
@@ -122,7 +150,8 @@ def train_lora(model, tok, schema: str, train_rows: list[dict], device: str, ste
     accum = batch // micro
     model.train()
     t0, toks = time.time(), 0
-    for step in range(steps):
+    step = 0
+    while step < steps:
         lr_now = lr * min(1.0, (step + 1) / warmup) * 0.5 * (1 + math.cos(math.pi * min(1.0, step / steps)))
         for g in opt.param_groups:
             g["lr"] = lr_now
@@ -141,5 +170,11 @@ def train_lora(model, tok, schema: str, train_rows: list[dict], device: str, ste
             dt = time.time() - t0
             log(f"step {step:5d} | loss {loss.item():.4f} | lr {lr_now:.2e} | {toks / dt:,.0f} tok/s | "
                 f"eta {dt / (step + 1) * (steps - step - 1) / 60:.0f} min")
+        if max_hours and step == 9:
+            fit = int(max_hours * 3600 / ((time.time() - t0) / 10))
+            if fit < steps:
+                log(f"time budget {max_hours} h: {steps} steps won't fit, training {fit} steps instead")
+                steps = fit
+        step += 1
     model.eval()
     return model
