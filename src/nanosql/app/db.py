@@ -109,22 +109,58 @@ def translate(sql: str, dialect: str, columns: set[str]) -> str:
 # ---------------------------------------------------------------------------
 # backends
 # ---------------------------------------------------------------------------
+def value_lines(tables: dict[str, list[str]], sample, n_rows: int = 2000, max_distinct: int = 20, k: int = 4) -> list[str]:
+    """Example values for *categorical* text columns (M6), e.g. `-- sale.payment: 'card', 'cash', 'esewa', 'khalti'`.
+
+    Why: the model never sees the data, so it guesses how values are spelled ('Esewa' vs 'esewa', 'Dog' vs 'dog'),
+    a common Spider failure. Only text columns with at most `max_distinct` values in a sample of `n_rows` rows
+    count as categorical: names, emails and free text would cost tokens and help little. The k most frequent are
+    shown. sample(table, n) -> (columns, rows); reading a sample keeps this cheap on big tables."""
+    from collections import Counter
+
+    lines = []
+    for t in tables:
+        try:
+            cols, rows = sample(t, n_rows)
+        except Exception:  # a view-like or unreadable table: skip its values, keep the schema
+            continue
+        for j, c in enumerate(cols):
+            vals = [r[j] for r in rows if isinstance(r[j], str) and 0 < len(r[j]) <= 40]
+            counts = Counter(vals)
+            if not vals or len(counts) > max_distinct or len(counts) == len(vals) > 3:  # all distinct: an id/name
+                continue
+            shown = ", ".join("'" + v.replace("'", "''") + "'" for v, _ in counts.most_common(k))
+            lines.append(f"-- {t}.{c}: {shown}")
+    return lines
+
+
 class Database:
     dialect = "sqlite"
+    quote = '"'
 
     def __init__(self):
         self.warnings: list[str] = []
-        self._schema: dict[bool, str] = {}
+        self._schema: dict[tuple, str] = {}
 
     # each backend: tables() -> {table: [cols]}, foreign_keys() -> [(t, col, ref_t, ref_col)], _execute()
-    def schema(self, keys: bool = True) -> str:
-        """One line per table, `name(col, ...)`, then `-- t.col = ref.col` foreign keys: the M5 training format."""
-        if keys not in self._schema:
+    def schema(self, keys: bool = True, values: bool = False) -> str:
+        """One line per table, `name(col, ...)`, then `-- t.col = ref.col` foreign keys (M5 training format), then
+        optionally `-- t.col: 'a', 'b'` example values (M6, for adapters trained with --values)."""
+        if (keys, values) not in self._schema:
             lines = [f"{t}({', '.join(cols)})" for t, cols in self.tables().items()]
             if keys:
                 lines += [f"-- {t}.{c} = {rt}.{rc}" for t, c, rt, rc in self.foreign_keys()]
-            self._schema[keys] = "\n".join(lines)
-        return self._schema[keys]
+            if values:
+                lines += value_lines(self.tables(), self._sample)
+            self._schema[(keys, values)] = "\n".join(lines)
+        return self._schema[(keys, values)]
+
+    def _sample(self, table: str, n: int):
+        q = self.quote
+        r = self._execute(f"SELECT * FROM {q}{table.replace(q, q + q)}{q} LIMIT {n}", 10.0, n)
+        if not r.ok:
+            raise RuntimeError(r.error)
+        return r.columns, r.rows
 
     def columns(self) -> set[str]:
         return {c for cols in self.tables().values() for c in cols}
@@ -250,6 +286,7 @@ class PostgresDB(Database):
 
 class MySQLDB(Database):
     dialect = "mysql"
+    quote = "`"
 
     def __init__(self, url: str):
         super().__init__()
@@ -340,9 +377,17 @@ def _sqlite_fks(con) -> list[tuple]:
     return out
 
 
-def schema_of(con: sqlite3.Connection, keys: bool = True) -> str:
-    """Schema text of a plain sqlite3 connection (training data uses this; the app uses Database.schema)."""
-    lines = [f"{t}({', '.join(cols)})" for t, cols in _sqlite_tables(con).items()]
+def schema_of(con: sqlite3.Connection, keys: bool = True, values: bool = False) -> str:
+    """Schema text of a plain sqlite3 connection (training data uses this; the app uses Database.schema).
+    Must produce exactly what Database.schema produces for the same file: tests check it."""
+    tables = _sqlite_tables(con)
+    lines = [f"{t}({', '.join(cols)})" for t, cols in tables.items()]
     if keys:
         lines += [f"-- {t}.{c} = {rt}.{rc}" for t, c, rt, rc in _sqlite_fks(con)]
+    if values:
+        def sample(t, n):
+            cur = con.execute('SELECT * FROM "%s" LIMIT %d' % (t.replace('"', '""'), n))
+            return [d[0] for d in cur.description], cur.fetchall()
+
+        lines += value_lines(tables, sample)
     return "\n".join(lines)

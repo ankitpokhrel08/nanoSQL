@@ -230,3 +230,21 @@ def test_translate_strings_dates_concat():
     assert "CONCAT" in my.upper() and "'dog'" in my
     # a real column in double quotes stays a column
     assert '"PetType"' in translate('SELECT "PetType" FROM pet', "postgres", cols)
+
+
+def test_value_lines_categorical_only(db):
+    """Example values: text columns only (never ids or numbers), most frequent first; schema lines unchanged."""
+    s = db.schema(keys=True, values=True)
+    assert "-- pet.pettype: 'dog', 'cat'" in s.lower()
+    assert not any(line.startswith(("-- pet.id:", "-- pet.owner_id:", "-- owner.id:")) for line in s.splitlines())
+    assert s.startswith(db.schema(keys=True) + "\n-- ")  # values only append lines
+
+
+def test_training_and_app_schema_match(sqlite_db):
+    """Training prompts (schema_of on a raw connection) must equal what the app shows the model."""
+    from nanosql.app.db import schema_of
+
+    con = sqlite3.connect(sqlite_db)
+    for keys in (False, True):
+        for values in (False, True):
+            assert schema_of(con, keys, values) == open_db(sqlite_db).schema(keys, values)

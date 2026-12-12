@@ -60,11 +60,11 @@ def connect(db_id: str) -> sqlite3.Connection:
 
 
 @lru_cache(maxsize=None)
-def schema_text(db_id: str, keys: bool = False) -> str:
+def schema_text(db_id: str, keys: bool = False, values: bool = False) -> str:
     """One line per table: name(col, col, ...). keys=True appends the foreign keys: "-- concert.stadium_id = stadium.stadium_id"."""
     from nanosql.app.db import schema_of
 
-    return schema_of(connect(db_id), keys)
+    return schema_of(connect(db_id), keys, values)
 
 
 def load(split: str) -> list[dict]:

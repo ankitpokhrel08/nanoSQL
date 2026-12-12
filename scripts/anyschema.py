@@ -6,6 +6,7 @@
     python scripts/anyschema.py train --arm A --keys           # LoRA on Spider train, then eval (B: + shop pairs)
     python scripts/anyschema.py eval --name spider_B --adapter <dir> --keys --vote 8      # + execution voting
     python scripts/anyschema.py train --arm B --keys --model Qwen/Qwen2.5-Coder-1.5B --grad-ckpt --name coder15_B
+    python scripts/anyschema.py train --arm B --keys --values --name spider_B_values   # + example column values
 
 Results: artifacts/runs/anyschema/<name>/eval.json with
     spider_dev     all 1,034 dev questions (20 databases never in Spider train), each with its own schema
@@ -19,6 +20,7 @@ import sqlite3
 import time
 from collections import Counter, defaultdict
 
+from nanosql.app.db import schema_of
 from nanosql.data import spider
 from nanosql.data.human_test import load_human, load_simple
 from nanosql.data.nl2sql import schema_text as shop_schema_text
@@ -100,7 +102,7 @@ def evaluate(args, model=None, tok=None):
         model = PeftModel.from_pretrained(model, args.adapter).to(device).eval()
     out = RUNS_DIR / "anyschema" / args.name
     out.mkdir(parents=True, exist_ok=True)
-    shop = shop_schema_text(sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True))
+    shop = shop_schema(args)
     dev = spider_rows("dev")
     runnable = [r for r in dev if run_rows(spider.connect(r["db_id"]), r["sql"])[0]]  # a few Spider golds fail in SQLite
     print(f"spider dev: {len(runnable)}/{len(dev)} gold queries run", flush=True)
@@ -112,7 +114,7 @@ def evaluate(args, model=None, tok=None):
         if args.limit:
             rows = rows[: args.limit]
         t0 = time.time()
-        prompts = [qwen.prompt_text(spider.schema_text(r["db_id"], args.keys) if "db_id" in r else shop, r["question"])
+        prompts = [qwen.prompt_text(spider.schema_text(r["db_id"], args.keys, args.values) if "db_id" in r else shop, r["question"])
                    for r in rows]
         preds = qwen.generate(model, tok, prompts, device, batch_size=args.batch)
         score = (lambda ps: score_by_db(rows, ps)) if name.startswith("spider") else \
@@ -146,6 +148,13 @@ def evaluate(args, model=None, tok=None):
     print(f"wrote {f}")
 
 
+def shop_schema(args) -> str:
+    """Shop prompt schema. M5 arms: the plain M3 text (no keys). --values arms: keys + values like any other database,
+    so shop rows look exactly like what the app shows the model for shop.db."""
+    con = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+    return schema_of(con, args.keys, True) if args.values else shop_schema_text(con)
+
+
 def report(run: str, split: str, m: dict, t0: float):
     lv = "  ".join(f"L{k} {100 * v['exec_acc']:.0f}%" for k, v in m["by_level"].items())
     print(f"{run}: {split:16s} n={m['n']:5d}  exec {100 * m['exec_acc']:5.1f}%  valid {100 * m['valid']:5.1f}%"
@@ -162,7 +171,7 @@ def train(args):
     device = pick_device("auto")
     rows = [r for r in spider_rows("train") if run_rows(spider.connect(r["db_id"]), r["sql"])[0]]
     for r in rows:
-        r["schema"] = spider.schema_text(r["db_id"], args.keys)
+        r["schema"] = spider.schema_text(r["db_id"], args.keys, args.values)
     if args.arm == "B":
         shop = [json.loads(l) for l in (DATA_DIR / "nl2sql" / "train.jsonl").read_text().splitlines()]
         rows += random.Random(0).sample(shop, len(rows))  # shop rows use the shared shop schema
@@ -172,7 +181,7 @@ def train(args):
     print(f"arm {args.arm}: {len(rows)} examples, {steps} steps x {args.batch_examples} (~{args.epochs} passes)",
           flush=True)
     model, tok = qwen.load(args.model, device)
-    shop_schema = shop_schema_text(sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True))
+    shop_schema = shop_schema(args)
     # memory: Qwen scores all 152k vocabulary entries at every position (in fp32 for the loss), so a micro-batch of
     # 4 x 1150 tokens needs ~3 GB just for that and ran out of memory on a T4. Drop the few very long examples.
     n0 = len(rows)
@@ -183,6 +192,9 @@ def train(args):
                             warmup=max(10, steps // 20), grad_ckpt=args.grad_ckpt,
                             max_hours=args.max_hours)
     model.save_pretrained(out / "adapter")
+    # the prompt format this adapter was trained with: the app / notebook read it and build the same schema text
+    (out / "adapter" / "prompt.json").write_text(json.dumps({"base": args.model, "keys": args.keys,
+                                                             "values": args.values}))
     args.adapter = str(out / "adapter")
     evaluate(args, model=model, tok=tok)
 
@@ -202,6 +214,7 @@ def main():
     ap.add_argument("--vote", type=int, default=0, help="eval: also sample N answers per question, vote by result")
     ap.add_argument("--adapter", default=None, help="LoRA adapter directory (none = the base model)")
     ap.add_argument("--keys", action="store_true", help="add foreign keys to the schema text")
+    ap.add_argument("--values", action="store_true", help="add example values of categorical columns (M6)")
     ap.add_argument("--splits", nargs="+", default=None)
     ap.add_argument("--limit", type=int, default=0, help="first N questions per split (smoke test)")
     ap.add_argument("--batch", type=int, default=16)

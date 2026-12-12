@@ -10,8 +10,11 @@ scripts/anyschema.py works here unchanged. vote=N samples N more answers and kee
 candidates agree on (errors are dropped), which also replaces an answer that doesn't run.
 """
 
+import json
 import time
 from dataclasses import dataclass, field
+
+from pathlib import Path
 
 from nanosql.app.db import Database, Result
 from nanosql.evaluation.nl2sql_eval import vote as vote_by_result
@@ -36,11 +39,14 @@ class Engine:
 
             # merge the LoRA into the weights: same answers, faster generation (no extra adapter matmuls)
             self.model = PeftModel.from_pretrained(self.model, adapter).merge_and_unload().eval()
+        # prompt format the adapter was trained with (written by anyschema.py train; older adapters: keys only)
+        fmt = Path(adapter) / "prompt.json" if adapter else None
+        self.prompt = json.loads(fmt.read_text()) if fmt and fmt.exists() else {"keys": True, "values": False}
 
     def ask(self, db: Database, question: str, vote: int = 0) -> Answer:
         """The model writes SQLite-style SQL; db.run translates it to the database's dialect, guards and runs it."""
         t0 = time.time()
-        prompt = qwen.prompt_text(db.schema(keys=True), question)
+        prompt = qwen.prompt_text(db.schema(keys=True, values=self.prompt.get("values", False)), question)
         sql = qwen.generate(self.model, self.tok, [prompt], self.device, batch_size=1)[0]
         cands = [sql]
         if vote:
