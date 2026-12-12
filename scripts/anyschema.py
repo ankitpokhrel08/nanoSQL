@@ -5,6 +5,7 @@
     python scripts/anyschema.py eval --name shop_lora --adapter <dir>     # M3.5's shop-trained LoRA
     python scripts/anyschema.py train --arm A --keys           # LoRA on Spider train, then eval (B: + shop pairs)
     python scripts/anyschema.py eval --name spider_B --adapter <dir> --keys --vote 8      # + execution voting
+    python scripts/anyschema.py eval --name coder15_test --adapter <dir> --keys --splits spider_test   # official test set
     python scripts/anyschema.py train --arm B --keys --model Qwen/Qwen2.5-Coder-1.5B --grad-ckpt --name coder15_B
     python scripts/anyschema.py train --arm B --keys --values --name spider_B_values   # + example column values
     python scripts/anyschema.py rl --keys --model Qwen/Qwen2.5-Coder-1.5B --adapter <SFT dir> --name coder15_rl  # GRPO
@@ -108,6 +109,10 @@ def evaluate(args, model=None, tok=None):
     runnable = [r for r in dev if run_rows(spider.connect(r["db_id"]), r["sql"])[0]]  # a few Spider golds fail in SQLite
     print(f"spider dev: {len(runnable)}/{len(dev)} gold queries run", flush=True)
     splits = {"spider_dev": runnable, "test_human": load_human(), "test_simple": load_simple()}
+    if args.splits and "spider_test" in args.splits:  # the official test set: only on request, never used to choose
+        test = spider_rows("test")
+        splits["spider_test"] = [r for r in test if run_rows(spider.connect(r["db_id"]), r["sql"])[0]]
+        print(f"spider test: {len(splits['spider_test'])}/{len(test)} gold queries run", flush=True)
     results = {}
     for name, rows in splits.items():
         if args.splits and name not in args.splits:

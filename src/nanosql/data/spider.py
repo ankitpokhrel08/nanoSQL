@@ -2,6 +2,7 @@
 
     download()                        # -> artifacts/data/spider/ (206 MB zip from HF HAL-9001/spider-databases)
     rows = load("dev")                # [{id, db_id, question, sql}, ...]; "train" = train_spider + train_others
+    rows = load("test")               # the official test set (2,147 questions, its own databases in test_database/)
     schema_text(db_id)                # "singer(singer_id, name, country, ...)" one line per table, read from the DB
     con = connect(db_id)              # read-only connection, for running gold and predicted SQL
 
@@ -68,7 +69,7 @@ def schema_text(db_id: str, keys: bool = False, values: bool = False) -> str:
 
 
 def load(split: str) -> list[dict]:
-    files = {"train": ["train_spider.json", "train_others.json"], "dev": ["dev.json"]}[split]
+    files = {"train": ["train_spider.json", "train_others.json"], "dev": ["dev.json"], "test": ["test.json"]}[split]
     rows = []
     for f in files:
         for ex in json.loads((root() / f).read_text()):
