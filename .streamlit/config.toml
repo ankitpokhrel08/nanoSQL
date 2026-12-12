@@ -1,0 +1,18 @@
+# Web app theme (src/nanosql/app/web.py). Run from the repo root: streamlit run src/nanosql/app/web.py
+[theme]
+base = "light"
+primaryColor = "#0B6E66"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F6F7F9"
+textColor = "#14161A"
+borderColor = "#E6E8EC"
+baseRadius = "10px"
+
+[client]
+toolbarMode = "minimal"
+
+[server]
+maxUploadSize = 1024
+
+[browser]
+gatherUsageStats = false
