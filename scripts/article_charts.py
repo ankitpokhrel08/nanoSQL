@@ -1,6 +1,7 @@
 """Charts for the write-up, drawn like notes in a notebook: sketchy bars on graph paper, red-pen circles and notes.
 
-    python scripts/article_charts.py          # -> artifacts/article/{1_the_climb,2_what_each_idea_bought,3_harder_questions}.png
+    python scripts/article_charts.py          # -> artifacts/article/{1_the_climb,2_what_each_idea_bought,3_harder_questions,
+                                              #    m1_learning_sql}.png
 
 Font: Kalam (Google Fonts, OFL) in artifacts/article/fonts/. Numbers come from the milestone reports; the RL row
 (M7) reads artifacts/runs/anyschema/coder15_rl/eval.json and shows "running" until that file exists.
@@ -9,6 +10,7 @@ Font: Kalam (Google Fonts, OFL) in artifacts/article/fonts/. Numbers come from t
 import json
 
 import matplotlib
+import matplotlib.lines
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -231,7 +233,54 @@ def harder_questions(rl):
     p.save("3_harder_questions")
 
 
+# ---------------------------------------------------------------------------
+# M1: a GPT learning SQL from scratch (valid SQL every 500 steps, from the run's own log and samples)
+# ---------------------------------------------------------------------------
+def learning_sql():
+    run = RUNS_DIR / "pretrain" / "gpt2_sql"
+    pts = [(r["step"], 100 * r["valid_sql"]) for r in map(json.loads, (run / "log.jsonl").read_text().splitlines())
+           if "valid_sql" in r]
+    noise = (run / "samples" / "000000.txt").read_text()[:44]
+    p = Page()
+    p.title("A GPT learning SQL", "11.5M parameters, written from scratch, trained on 180k SQL queries")
+    x0, x1, yt, yb = 250, 1250, 300, 840
+    X = lambda step: x0 + (x1 - x0) * step / 5000
+    Y = lambda v: yb - (yb - yt) * v / 100
+    p.ax.add_line(sketchy(matplotlib.lines.Line2D([x0, x1], [yb, yb], color=INK, lw=1.8, zorder=4)))
+    p.ax.add_line(sketchy(matplotlib.lines.Line2D([x0, x0], [yb, yt - 20], color=INK, lw=1.8, zorder=4)))
+    for v in (0, 50, 100):
+        p.text(x0 - 16, Y(v), f"{v}%", 20, color=SOFT, ha="right")
+    for st in (0, 1000, 2000, 3000, 4000, 5000):
+        p.text(X(st), yb + 30, f"{st:,}", 20, color=SOFT, ha="center")
+    p.text((x0 + x1) / 2, yb + 70, "training steps", 21, color=SOFT, ha="center")
+    p.text(x0 - 16, yt - 50, "queries that run", 21, color=SOFT)
+    xs, ys = [X(s_) for s_, _ in pts], [Y(v) for _, v in pts]
+    p.ax.add_line(sketchy(matplotlib.lines.Line2D(xs, ys, color=BLUE, lw=3.2, zorder=5)))
+    for x, y in zip(xs, ys):
+        p.ax.add_patch(sketchy(Ellipse((x, y), 16, 16, facecolor=BLUE, edgecolor=INK, lw=1.4, zorder=6), 0.5))
+
+    def card(x, y, w, h, head, body, color):
+        p.ax.add_patch(sketchy(Rectangle((x, y), w, h, facecolor="#FFFFFF", edgecolor=INK, lw=1.6, zorder=5)))
+        p.text(x + 18, y + 28, head, 21, bold=True)
+        p.ax.text(x + 18, y + 58, body, fontsize=pt(17), family="DejaVu Sans Mono", color=color, va="top",
+                  zorder=6, linespacing=1.4)
+
+    # what it actually wrote, right under the point it belongs to
+    card(420, 450, 440, 150, "step 500: real SQL", "SELECT name, price\nFROM products\nORDER BY name DESC", BLUE)
+    card(420, 650, 440, 120, "step 0: random noise", noise[:22] + "\n" + noise[22:44] + " ...", SOFT)
+    p.note(0, 0, "", to=(X(500) + 4, Y(91) + 14), frm=(430, 446), rad=-0.2)
+    p.note(0, 0, "", to=(X(0) + 8, Y(0) - 12), frm=(414, 740), rad=-0.25)
+    p.circle(X(500), Y(91), 60, 60)
+    p.note(440, 392, "91% after only 500 steps", px=24, to=(X(500) + 30, Y(91) + 10), rad=0.1)
+    p.note(960, 430, "final check: 98.6% of 500\nqueries it wrote ran,\n84% were brand new", px=22,
+           frm=(1180, 386), to=(X(5000) - 6, Y(100) + 14), rad=0.3)
+    p.text(190, 952, "about an hour on one free Kaggle GPU · a query counts if it runs on the shop database", 19,
+           color=SOFT)
+    p.save("m1_learning_sql")
+
+
 def main():
+    learning_sql()
     rl = rl_result()
     print("RL result:", rl or "not yet: drawing the M7 rows as 'running'")
     the_climb(rl)
