@@ -6,7 +6,8 @@ Connect by uploading a SQLite file or pasting a Postgres / MySQL URL. Every quer
 safety layers). The SQL shown is the exact query that ran, already in the database's own dialect, so it can be pasted
 into that database as is.
 
-Settings via environment: NANOSQL_ADAPTER (LoRA dir, default M6 Coder-1.5B), NANOSQL_MODEL (base model, default the adapter's own).
+Models: every trained adapter in artifacts/runs/anyschema/ whose base model is downloaded can be picked in the sidebar;
+pick 2-3 to compare their answers side by side. NANOSQL_ADAPTER (a LoRA dir) adds one more and makes it the default.
 """
 
 import hashlib
@@ -21,8 +22,13 @@ import streamlit.components.v1 as components
 from nanosql.app.db import open_db
 from nanosql.paths import ARTIFACTS, RUNS_DIR
 
-ADAPTER = os.environ.get("NANOSQL_ADAPTER", str(RUNS_DIR / "anyschema" / "coder15_B" / "adapter"))
-MODEL = os.environ.get("NANOSQL_MODEL")  # None: the adapter's own base model
+ADAPTER = os.environ.get("NANOSQL_ADAPTER")
+# known adapters, best first: dir name -> (label, scores). Other new runs in anyschema/ show up under their dir name.
+KNOWN = {"coder15_B": ("Coder-1.5B", "64% Spider dev · 90% shop"), "coder3_B": ("Coder-3B", "67% Spider dev · 90% shop"),
+         "spider_B": ("Qwen 0.5B (M5)", "48.5% Spider dev · 70% shop")}
+SKIP = {"base", "shop_lora", "spider_A"}  # older or shop-only runs: not useful on a new database
+DEFAULT = "coder15_B"
+MAX_MODELS = 3
 UPLOADS = ARTIFACTS / "app" / "uploads"
 VOTES = 8
 REFUSED = ("only SELECT", "not allowed", "exactly one statement", "function not allowed", "not authorized")
@@ -99,6 +105,7 @@ div[class*="st-key-card-"] code { font-family: var(--mono) !important; }
           padding: 0.6rem 0.8rem; border-radius: 0 8px 8px 0; font-size: 0.88rem; }
 .ns-err code { font-family: var(--mono); font-size: 0.8rem; color: var(--error); background: transparent; }
 .ns-note { color: var(--graphite); font-size: 0.8rem; padding: 0.3rem 0.5rem 0; }
+.ns-model { font-family: var(--mono); font-size: 0.74rem; font-weight: 500; color: var(--teal); margin: 0.9rem 0 0.35rem 0.2rem; }
 
 /* chat input: a plain field with one rule */
 [data-testid="stChatInput"] > div { border-radius: 12px !important; border: 1px solid var(--rule) !important; background: var(--paper) !important; }
@@ -119,11 +126,34 @@ st.markdown(CSS, unsafe_allow_html=True)
 # ---------------------------------------------------------------------------
 # model + database
 # ---------------------------------------------------------------------------
-@st.cache_resource(show_spinner=False)
-def load_engine(model: str | None, adapter: str):
+@st.cache_resource(show_spinner=False, max_entries=MAX_MODELS)
+def load_engine(adapter: str):
     from nanosql.app.engine import Engine
 
-    return Engine(model, adapter if adapter and Path(adapter).exists() else None)
+    return Engine(None, adapter)  # base model read from the adapter
+
+
+def _downloaded(repo: str) -> bool:
+    from huggingface_hub import try_to_load_from_cache
+
+    cfg = try_to_load_from_cache(repo, "config.json")
+    return isinstance(cfg, str) and any(Path(cfg).parent.glob("*.safetensors*"))
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def models() -> dict[str, dict]:
+    """label -> {adapter, base, note, ready}. ready = base weights already on disk (else the first load downloads them)."""
+    dirs = {d.name: d / "adapter" for d in sorted((RUNS_DIR / "anyschema").glob("*"))
+            if (d / "adapter" / "adapter_config.json").exists() and d.name not in SKIP}
+    if ADAPTER and (Path(ADAPTER) / "adapter_config.json").exists():
+        dirs = {Path(ADAPTER).parent.name: Path(ADAPTER), **dirs}
+    order = sorted(dirs, key=lambda k: (k not in KNOWN, list(KNOWN).index(k) if k in KNOWN else 0, k))
+    out = {}
+    for k in order:
+        base = json.loads((dirs[k] / "adapter_config.json").read_text())["base_model_name_or_path"]
+        label, note = KNOWN.get(k, (k, base.split("/")[-1]))
+        out[label] = {"key": k, "adapter": str(dirs[k]), "base": base, "note": note, "ready": _downloaded(base)}
+    return out
 
 
 def connect(target: str, label: str):
@@ -171,8 +201,16 @@ def copy_button(text: str):
 </script>""", height=38)
 
 
-def render_answer(m: dict, i: int):
+def render_question(m: dict, i: int):
     st.markdown(f'<div class="ns-q">{html.escape(m["question"])}</div>', unsafe_allow_html=True)
+    answers = m.get("answers", [m])
+    for j, a in enumerate(answers):
+        if len(answers) > 1:
+            st.markdown(f'<div class="ns-model">{html.escape(a["model"])}</div>', unsafe_allow_html=True)
+        render_answer(a, f"{i}-{j}")
+
+
+def render_answer(m: dict, i: str):
     with st.container(key=f"card-{i}"):
         st.code(m["sql"], language="sql", wrap_lines=True)
         left, right = st.columns([5, 1.2], vertical_alignment="center")
@@ -257,6 +295,17 @@ with st.sidebar:
             ss.update(db=None, messages=[])
             st.rerun()
 
+        st.markdown('<div class="ns-label">Models</div>', unsafe_allow_html=True)
+        ms = models()
+        ready = [k for k, v in ms.items() if v["ready"]]
+        default = [k for k, v in ms.items() if v["key"] == (Path(ADAPTER).parent.name if ADAPTER else DEFAULT)]
+        ss.models = st.multiselect("Models", ready, default=ss.get("models") or [d for d in default if d in ready][:1]
+                                   or ready[:1], max_selections=MAX_MODELS, label_visibility="collapsed",
+                                   help="Pick 2 or 3 to see each model's SQL and result for the same question.")
+        st.markdown("".join(f'<div class="ns-table"><b>{html.escape(k)}</b><br><span>{html.escape(v["note"])}'
+                            f'{"" if v["ready"] else " · base not downloaded"}</span></div>'
+                            for k, v in ms.items()), unsafe_allow_html=True)
+
         st.markdown('<div class="ns-label">Answers</div>', unsafe_allow_html=True)
         ss.vote = st.toggle("Compare 8 alternatives", value=ss.get("vote", True),
                             help="Writes 8 more queries, runs them all, and keeps the result most of them agree on. "
@@ -297,18 +346,26 @@ if not ss.messages:
                 f'Name tables or columns when a question could mean several things.</div>', unsafe_allow_html=True)
 
 for i, m in enumerate(ss.messages):
-    render_answer(m, i)
+    render_question(m, i)
 
 question = st.chat_input(f"Ask a question about {ss.db_label}")
-if question:
-    with st.spinner("Loading the model (first question only)" if "engine_ready" not in ss else "Writing SQL"):
-        eng = load_engine(MODEL, ADAPTER)
-        ss.engine_ready = True
-    with st.spinner("Writing and checking SQL" if ss.get("vote", True) else "Writing SQL"):
-        ans = eng.ask(ss.db, question, vote=VOTES if ss.get("vote", True) else 0)
-    r = ans.result
-    ss.messages.append({"question": question, "sql": ans.sql, "ok": r.ok, "columns": r.columns,
+if question and not ss.get("models"):
+    st.markdown('<div class="ns-err">Pick a model in the panel on the left first.</div>', unsafe_allow_html=True)
+elif question:
+    answers = []
+    for label in ss.models:
+        info = models()[label]
+        with st.spinner(f"Loading {label} (first time only)" if label not in ss.setdefault("loaded", set())
+                        else f"{label}: writing SQL"):
+            eng = load_engine(info["adapter"])
+            ss.loaded.add(label)
+        with st.spinner(f"{label}: writing and checking SQL" if ss.get("vote", True) else f"{label}: writing SQL"):
+            ans = eng.ask(ss.db, question, vote=VOTES if ss.get("vote", True) else 0)
+        r = ans.result
+        answers.append({"model": label, "sql": ans.sql, "ok": r.ok, "columns": r.columns,
                         "rows": [tuple(v if isinstance(v, (int, float, str, type(None))) else str(v) for v in row)
                                  for row in r.rows],
-                        "truncated": r.truncated, "error": r.error, "seconds": ans.seconds, "dialect": ss.db.dialect})
+                        "truncated": r.truncated, "error": r.error, "seconds": ans.seconds,
+                        "dialect": ss.db.dialect})
+    ss.messages.append({"question": question, "answers": answers})
     st.rerun()

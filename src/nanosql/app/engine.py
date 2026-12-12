@@ -38,7 +38,7 @@ class Engine:
             cfg = Path(adapter) / "adapter_config.json" if adapter else None
             model = json.loads(cfg.read_text())["base_model_name_or_path"] if cfg and cfg.exists() else qwen.DEFAULT_MODEL
         self.model_name = model
-        self.model, self.tok = qwen.load(model, self.device)
+        self.model, self.tok = qwen.load(model, self.device, half=self.device in ("cuda", "mps"))
         if adapter:
             from peft import PeftModel
 

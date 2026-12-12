@@ -48,15 +48,16 @@ def pick_shots(train_rows: list[dict], k: int = 3, seed: int = 0) -> list[dict]:
     return shots
 
 
-def load(model_name: str = DEFAULT_MODEL, device: str = "cuda"):
+def load(model_name: str = DEFAULT_MODEL, device: str = "cuda", half: bool | None = None):
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     tok = AutoTokenizer.from_pretrained(model_name)
     tok.padding_side = "left"  # generation: prompts end where new tokens begin
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
-    # fp16 weights on the GPU (T4: no fast bf16); fp32 on CPU / Apple GPU for local checks
-    dtype = torch.float16 if device == "cuda" else torch.float32
+    # fp16 weights on the GPU (T4: no fast bf16); fp32 on CPU / Apple GPU for local checks unless half=True
+    # (the app: half the memory, so several models fit side by side on a laptop)
+    dtype = torch.float16 if (device == "cuda" if half is None else half) else torch.float32
     model = AutoModelForCausalLM.from_pretrained(model_name, dtype=dtype).to(device)
     return model, tok
 
