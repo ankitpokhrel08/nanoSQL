@@ -6,7 +6,7 @@ Connect by uploading a SQLite file or pasting a Postgres / MySQL URL. Every quer
 safety layers). The SQL shown is the exact query that ran, already in the database's own dialect, so it can be pasted
 into that database as is.
 
-Settings via environment: NANOSQL_ADAPTER (LoRA dir, default M5 arm B), NANOSQL_MODEL (base model).
+Settings via environment: NANOSQL_ADAPTER (LoRA dir, default M6 Coder-3B), NANOSQL_MODEL (base model, default the adapter's own).
 """
 
 import hashlib
@@ -21,8 +21,8 @@ import streamlit.components.v1 as components
 from nanosql.app.db import open_db
 from nanosql.paths import ARTIFACTS, RUNS_DIR
 
-ADAPTER = os.environ.get("NANOSQL_ADAPTER", str(RUNS_DIR / "anyschema" / "spider_B" / "adapter"))
-MODEL = os.environ.get("NANOSQL_MODEL", "Qwen/Qwen2.5-0.5B")
+ADAPTER = os.environ.get("NANOSQL_ADAPTER", str(RUNS_DIR / "anyschema" / "coder3_B" / "adapter"))
+MODEL = os.environ.get("NANOSQL_MODEL")  # None: the adapter's own base model
 UPLOADS = ARTIFACTS / "app" / "uploads"
 VOTES = 8
 REFUSED = ("only SELECT", "not allowed", "exactly one statement", "function not allowed", "not authorized")
@@ -120,7 +120,7 @@ st.markdown(CSS, unsafe_allow_html=True)
 # model + database
 # ---------------------------------------------------------------------------
 @st.cache_resource(show_spinner=False)
-def load_engine(model: str, adapter: str):
+def load_engine(model: str | None, adapter: str):
     from nanosql.app.engine import Engine
 
     return Engine(model, adapter if adapter and Path(adapter).exists() else None)

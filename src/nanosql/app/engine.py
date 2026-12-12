@@ -1,6 +1,6 @@
 """Question -> SQL -> rows for SQLite, Postgres or MySQL, on a laptop (M6).
 
-    eng = Engine(adapter="artifacts/runs/anyschema/spider_B/adapter")      # base model + our LoRA, loaded once
+    eng = Engine(adapter="artifacts/runs/anyschema/coder3_B/adapter")      # LoRA + its base model, loaded once
     db = open_db("pets.sqlite")                                             # or postgresql://..., mysql://...
     ans = eng.ask(db, "How many dogs are owned by female students?", vote=8)
     ans.sql (as run, in the database's dialect), ans.result.rows, ans.candidates (as the model wrote them)
@@ -31,8 +31,13 @@ class Answer:
 
 
 class Engine:
-    def __init__(self, model: str = qwen.DEFAULT_MODEL, adapter: str | None = None, device: str = "auto"):
+    def __init__(self, model: str | None = None, adapter: str | None = None, device: str = "auto"):
+        """model=None: the base the adapter was trained on (adapter_config.json), else qwen.DEFAULT_MODEL."""
         self.device = pick_device(device)
+        if model is None:
+            cfg = Path(adapter) / "adapter_config.json" if adapter else None
+            model = json.loads(cfg.read_text())["base_model_name_or_path"] if cfg and cfg.exists() else qwen.DEFAULT_MODEL
+        self.model_name = model
         self.model, self.tok = qwen.load(model, self.device)
         if adapter:
             from peft import PeftModel

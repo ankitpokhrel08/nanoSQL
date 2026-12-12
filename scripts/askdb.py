@@ -1,7 +1,7 @@
 """Ask a SQLite, Postgres or MySQL database a question in English, locally (M6). The model writes SQL; the app
 translates it to the database's dialect and runs it read-only (see src/nanosql/app/db.py for the safety layers).
 
-    python scripts/askdb.py --db path/to/my.sqlite --adapter artifacts/runs/anyschema/spider_B/adapter   # interactive
+    python scripts/askdb.py --db path/to/my.sqlite --adapter artifacts/runs/anyschema/coder3_B/adapter   # interactive
     python scripts/askdb.py --db postgresql://readonly_user:pw@localhost/mydb --adapter ...
     python scripts/askdb.py --db my.sqlite --adapter ... -q "how many orders were placed in 2024?"
     python scripts/askdb.py --db my.sqlite --adapter ... --vote 8      # slower, more accurate (execution voting)
@@ -13,7 +13,6 @@ import argparse
 
 from nanosql.app.db import open_db
 from nanosql.app.engine import Engine
-from nanosql.pretrained import qwen
 
 
 def show(ans, max_rows: int = 20) -> None:
@@ -37,7 +36,7 @@ def show(ans, max_rows: int = 20) -> None:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", required=True, help="SQLite file, postgresql://... or mysql://... (always read-only)")
-    ap.add_argument("--model", default=qwen.DEFAULT_MODEL)
+    ap.add_argument("--model", default=None, help="base model (default: the adapter's own base)")
     ap.add_argument("--adapter", default=None, help="LoRA adapter dir from scripts/anyschema.py train")
     ap.add_argument("--vote", type=int, default=0, help="sample N extra answers and vote by result")
     ap.add_argument("--device", default="auto")

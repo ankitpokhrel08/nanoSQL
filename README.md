@@ -18,11 +18,12 @@ the right rows.
 | M4 | Pretrain our own 27M on English (+ SQL) | LLaMA-style pretraining | 1B tokens: unseen wording **35% → 67%** (English + SQL) | [report](reports/m4-pretraining/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m4) |
 | M5 | Any schema | Spider | Qwen2.5-0.5B + LoRA on unseen databases: **20% → 48.5%** (56.5% with execution voting) | [report](reports/m5-any-schema/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m5) |
 
-In progress (M6): bigger base models (Qwen2.5-Coder 1.5B / 3B), sample values in the schema, a local app.
+In progress (M6, [report](reports/m6-production/)): Qwen2.5-Coder-3B + LoRA reaches **67.4%** on Spider dev and
+**90%** on the 100 hand-written shop questions; execution voting adds +8 on the 0.5B. Next: sample values in the schema.
 
 ## Ask your own database
 
-Qwen2.5-0.5B + the M5 LoRA, running locally (CPU / Apple GPU). SQLite, Postgres or MySQL; always read-only.
+Qwen2.5-Coder-3B + the M6 LoRA (base read from the adapter), running locally (CPU / Apple GPU). SQLite, Postgres or MySQL; always read-only.
 
 ```bash
 uv pip install -e ".[trackb,app]"
@@ -30,7 +31,7 @@ streamlit run src/nanosql/app/web.py                                    # web UI
 python scripts/askdb.py --db my.sqlite --adapter <lora dir> --vote 8    # CLI
 ```
 
-The adapter comes from `scripts/anyschema.py train --arm B --keys` (Kaggle, ~75 min on a T4).
+The adapter comes from `scripts/anyschema.py train --arm B --keys --model Qwen/Qwen2.5-Coder-3B --grad-ckpt` (Kaggle, ~6 h on a T4).
 
 Model output is untrusted, so writes are blocked by the database, not by the prompt: read-only file / `READ ONLY`
 transaction, a sqlglot guard (one SELECT; no `INTO`, `FOR UPDATE`, DML in CTEs, file or sleep functions), timeout,
