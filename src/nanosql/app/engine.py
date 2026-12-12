@@ -1,6 +1,6 @@
 """Question -> SQL -> rows for SQLite, Postgres or MySQL, on a laptop (M6).
 
-    eng = Engine(adapter="artifacts/runs/anyschema/coder3_B/adapter")      # LoRA + its base model, loaded once
+    eng = Engine(adapter="artifacts/runs/anyschema/coder15_B/adapter")      # LoRA + its base model, loaded once
     db = open_db("pets.sqlite")                                             # or postgresql://..., mysql://...
     ans = eng.ask(db, "How many dogs are owned by female students?", vote=8)
     ans.sql (as run, in the database's dialect), ans.result.rows, ans.candidates (as the model wrote them)

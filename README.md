@@ -23,7 +23,7 @@ In progress (M6, [report](reports/m6-production/)): Qwen2.5-Coder-3B + LoRA reac
 
 ## Ask your own database
 
-Qwen2.5-Coder-3B + the M6 LoRA (base read from the adapter), running locally (CPU / Apple GPU). SQLite, Postgres or MySQL; always read-only.
+Qwen2.5-Coder-1.5B + the M6 LoRA (base read from the adapter; ~3 s a question on a Mac, Coder-3B also works), running locally (CPU / Apple GPU). SQLite, Postgres or MySQL; always read-only.
 
 ```bash
 uv pip install -e ".[trackb,app]"
@@ -31,7 +31,7 @@ streamlit run src/nanosql/app/web.py                                    # web UI
 python scripts/askdb.py --db my.sqlite --adapter <lora dir> --vote 8    # CLI
 ```
 
-The adapter comes from `scripts/anyschema.py train --arm B --keys --model Qwen/Qwen2.5-Coder-3B --grad-ckpt` (Kaggle, ~6 h on a T4).
+The adapter comes from `scripts/anyschema.py train --arm B --keys --model Qwen/Qwen2.5-Coder-1.5B --grad-ckpt` (Kaggle, ~3.5 h on a T4).
 
 Model output is untrusted, so writes are blocked by the database, not by the prompt: read-only file / `READ ONLY`
 transaction, a sqlglot guard (one SELECT; no `INTO`, `FOR UPDATE`, DML in CTEs, file or sleep functions), timeout,
