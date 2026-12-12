@@ -7,6 +7,7 @@
     python scripts/anyschema.py eval --name spider_B --adapter <dir> --keys --vote 8      # + execution voting
     python scripts/anyschema.py train --arm B --keys --model Qwen/Qwen2.5-Coder-1.5B --grad-ckpt --name coder15_B
     python scripts/anyschema.py train --arm B --keys --values --name spider_B_values   # + example column values
+    python scripts/anyschema.py rl --keys --model Qwen/Qwen2.5-Coder-1.5B --adapter <SFT dir> --name coder15_rl  # GRPO
 
 Results: artifacts/runs/anyschema/<name>/eval.json with
     spider_dev     all 1,034 dev questions (20 databases never in Spider train), each with its own schema
@@ -199,9 +200,56 @@ def train(args):
     evaluate(args, model=model, tok=tok)
 
 
+def rl(args):
+    """M7: GRPO from an SFT adapter on Spider train questions, reward = execution match (src/nanosql/pretrained/grpo.py).
+    Questions whose gold result is empty are dropped: any query returning nothing would score 1."""
+    from peft import PeftModel
+
+    from nanosql.evaluation.nl2sql_eval import same_result
+    from nanosql.pretrained.grpo import train_grpo
+
+    spider.download()
+    device = pick_device("auto")
+    model, tok = qwen.load(args.model, device)
+    if args.grad_ckpt:
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        model.enable_input_require_grads()
+    model = PeftModel.from_pretrained(model, args.adapter, is_trainable=True)
+    if args.beta > 0:
+        model.load_adapter(args.adapter, adapter_name="ref")  # frozen copy: the KL reference
+        model.set_adapter("default")
+    cons = {}
+    con = lambda db: cons.setdefault(db, spider.connect(db))
+    rows = []
+    for r in spider_rows("train"):
+        ok, res = run_rows(con(r["db_id"]), r["sql"])
+        if ok and res:
+            r["prompt"] = qwen.prompt_text(spider.schema_text(r["db_id"], args.keys, args.values), r["question"])
+            if len(tok(r["prompt"] + r["sql"])["input_ids"]) <= args.max_tokens:
+                rows.append(r)
+    print(f"rl: {len(rows)} Spider train questions (gold runs, non-empty, <= {args.max_tokens} tokens)", flush=True)
+    out = RUNS_DIR / "anyschema" / args.name
+    out.mkdir(parents=True, exist_ok=True)
+
+    def save(m):
+        m.save_pretrained(out / "adapter", selected_adapters=["default"])
+        (out / "adapter" / "prompt.json").write_text(json.dumps({"base": args.model, "keys": args.keys,
+                                                                 "values": args.values}))
+
+    reward = lambda r, sql: float(same_result(con(r["db_id"]), sql, r["sql"])[1])
+    model, hist = train_grpo(model, tok, rows, reward, device, args.rl_steps, questions=args.questions,
+                             group=args.group, micro=args.micro, lr=args.rl_lr, beta=args.beta,
+                             max_hours=args.max_hours, save_fn=save)
+    save(model)
+    (out / "rl_history.json").write_text(json.dumps(hist))
+    model.set_adapter("default")
+    args.adapter = str(out / "adapter")
+    evaluate(args, model=model, tok=tok)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["build", "eval", "train"])
+    ap.add_argument("cmd", choices=["build", "eval", "train", "rl"])
     ap.add_argument("--arm", choices=["A", "B"], default="A")
     ap.add_argument("--epochs", type=float, default=3)
     ap.add_argument("--batch-examples", type=int, default=128)
@@ -218,8 +266,13 @@ def main():
     ap.add_argument("--splits", nargs="+", default=None)
     ap.add_argument("--limit", type=int, default=0, help="first N questions per split (smoke test)")
     ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--rl-steps", type=int, default=300, help="rl: GRPO steps")
+    ap.add_argument("--questions", type=int, default=16, help="rl: questions per step")
+    ap.add_argument("--group", type=int, default=8, help="rl: sampled answers per question")
+    ap.add_argument("--rl-lr", type=float, default=2e-5)
+    ap.add_argument("--beta", type=float, default=0.04, help="rl: KL weight to the starting adapter (0 = off)")
     args = ap.parse_args()
-    {"build": build, "eval": evaluate, "train": train}[args.cmd](args)
+    {"build": build, "eval": evaluate, "train": train, "rl": rl}[args.cmd](args)
 
 
 if __name__ == "__main__":
