@@ -1,7 +1,7 @@
 """Charts for the write-up, drawn like notes in a notebook: sketchy bars on graph paper, red-pen circles and notes.
 
     python scripts/article_charts.py          # -> artifacts/article/{1_the_climb,2_what_each_idea_bought,3_harder_questions,
-                                              #    m1_learning_sql, m15_in_context}.png
+                                              #    m1_learning_sql, m15_in_context, m2_llama}.png
 
 Font: Kalam (Google Fonts, OFL) in artifacts/article/fonts/. Numbers come from the milestone reports; the RL row
 (M7) reads artifacts/runs/anyschema/coder15_rl/eval.json and shows "running" until that file exists.
@@ -325,9 +325,47 @@ def in_context():
     p.save("m15_in_context")
 
 
+# ---------------------------------------------------------------------------
+# M2: GPT-2 style vs LLaMA style, same size and data (numbers: M2 report, capstone table)
+# ---------------------------------------------------------------------------
+def llama():
+    rows = [  # what, unit, GPT-2 style, LLaMA style, better
+        ("Queries that run", "%", 98.7, 99.5, "high"),
+        ("Steps to reach best loss", "steps", 1400, 1100, "low"),
+        ("Step where in-context copying appears", "step", 700, 400, "low"),
+        ("Memory for the KV cache", "MB", 72, 24, "low"),
+        ("Training speed", "k tokens/s", 89, 67, "high"),
+    ]
+    p = Page()
+    p.title("Upgrading to LLaMA", "same size, same data: GPT-2 style vs LLaMA style")
+    x0, scale, y0, rh = 700, 480, 320, 124
+    p.legend(x0, 248, [("GPT-2 style", PENCIL, False), ("LLaMA style", BLUE, False)])
+    for i, (what, unit, a, b, better) in enumerate(rows):
+        y = y0 + i * rh
+        p.text(190, y + 4, what, 25, bold=True)
+        p.text(190, y + 36, f"{'higher' if better == 'high' else 'lower'} is better", 18, color=SOFT)
+        top = max(a, b)
+        for j, (v, c) in enumerate(((a, PENCIL), (b, BLUE))):
+            yy = y - 14 + j * 40
+            p.bar(x0, yy - 14, scale * v / top, 28, c)
+            label = f"{v:g}%" if unit == "%" else f"{v:,} {unit}" if unit != "step" else f"step {v}"
+            p.text(x0 + scale * v / top + 12, yy + 1, label, 21, bold=j == 1)
+    # red pen
+    p.note(1300, y0 + 8, "same quality", px=22, to=(1262, y0 + 26), rad=0.2)
+    p.note(1300, y0 + 1.5 * rh + 4, "RoPE did most of this:\nSQL is full of patterns at\nfixed distances", px=20,
+           frm=(1292, y0 + 1.5 * rh - 16), to=(1200, y0 + rh + 30), rad=0.2)
+    p.circle(x0 + scale * 24 / 72 + 62, y0 + 3 * rh + 26, 116, 52)
+    p.note(1300, y0 + 3 * rh + 50, "3x less memory:\nkeys and values shared\nacross heads (GQA)", px=20,
+           frm=(1292, y0 + 3 * rh + 44), to=(x0 + scale * 24 / 72 + 124, y0 + 3 * rh + 34), rad=0.1)
+    p.note(1340, y0 + 4 * rh + 44, "the cost: slower in my\nplain PyTorch code", px=20,
+           to=(1214, y0 + 4 * rh + 28), rad=0.2)
+    p.save("m2_llama")
+
+
 def main():
     learning_sql()
     in_context()
+    llama()
     rl = rl_result()
     print("RL result:", rl or "not yet: drawing the M7 rows as 'running'")
     the_climb(rl)
