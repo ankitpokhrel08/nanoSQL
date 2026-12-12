@@ -1,7 +1,7 @@
 """Charts for the write-up, drawn like notes in a notebook: sketchy bars on graph paper, red-pen circles and notes.
 
     python scripts/article_charts.py          # -> artifacts/article/{1_the_climb,2_what_each_idea_bought,3_harder_questions,
-                                              #    m1_learning_sql, m15_in_context, m2_llama, m3_shapes, m4_english}.png
+                                              #    m1_learning_sql, m15_in_context, m2_llama, m3_shapes, m4_english, m5_any_database}.png
 
 Font: Kalam (Google Fonts, OFL) in artifacts/article/fonts/. Numbers come from the milestone reports; the RL row
 (M7) reads artifacts/runs/anyschema/coder15_rl/eval.json and shows "running" until that file exists.
@@ -427,12 +427,50 @@ def english():
     p.save("m4_english")
 
 
+# ---------------------------------------------------------------------------
+# M5: training on Spider's 146 databases (M5 report results table; Qwen2.5-0.5B + LoRA)
+# ---------------------------------------------------------------------------
+def any_database():
+    rows = [("No training", "Qwen 0.5B as it comes", 20.5, 30),
+            ("Trained on my shop only", "the Step 5 model", 19.3, 66),
+            ("Trained on Spider only", "146 databases, 8.7k questions", 46.5, 48),
+            ("Spider + my shop", "both, mixed half and half", 48.5, 70)]
+    p = Page()
+    p.title("Any database, not just mine", "the schema goes in the prompt; Qwen 0.5B + LoRA")
+    x0, scale, y0, rh = 690, 520, 320, 112
+    p.legend(x0, 250, [("20 databases it never saw", BLUE, False), ("my own questions (shop)", RED, False)])
+    for i, (name, sub, a, b) in enumerate(rows):
+        y = y0 + i * rh
+        p.text(190, y + 4, name, 26, bold=True)
+        p.text(190, y + 36, sub, 19, color=SOFT)
+        p.bar(x0, y - 16, scale * a / 100, 28, BLUE)
+        p.text(x0 + scale * a / 100 + 12, y - 2, f"{a:g}%", 23, bold=True)
+        p.bar(x0, y + 18, scale * b / 100, 28, RED, alpha=0.85)
+        p.text(x0 + scale * b / 100 + 12, y + 32, f"{b:g}%", 21)
+    p.note(1300, y0 + rh - 6, "one database teaches\nnothing about others", px=21,
+           to=(x0 + scale * 0.193 + 76, y0 + rh - 2), rad=0)
+    p.note(1300, y0 + 2 * rh + 34, "forgot my shop:\n66 down to 48", px=21, frm=(1292, y0 + 2 * rh + 34),
+           to=(x0 + scale * 0.48 + 62, y0 + 2 * rh + 32), rad=0)
+    p.circle(x0 + scale * 0.485 + 44, y0 + 3 * rh - 2, 100, 44)
+    p.note(1300, y0 + 3 * rh + 20, "mixing kept both", px=23, frm=(1292, y0 + 3 * rh + 10),
+           to=(x0 + scale * 0.70 + 66, y0 + 3 * rh + 30), rad=0)
+
+    # what it still gets wrong on a new database (pets_1, read by hand)
+    p.ax.add_patch(sketchy(Rectangle((190, 790), 1360, 120, facecolor="#FFFFFF", edgecolor=INK, lw=1.6, zorder=5)))
+    p.text(212, 818, "what still goes wrong on a new database", 22, bold=True)
+    p.ax.text(212, 858, "schema says  PetType      model writes  pet_type\ndata holds   'dog'        model writes  'Dog'",
+              fontsize=pt(16), family="DejaVu Sans Mono", color=SOFT, va="center", zorder=6, linespacing=1.6)
+    p.text(1530, 858, "it guesses names\nand values", 22, color=RED, ha="right")
+    p.save("m5_any_database")
+
+
 def main():
     learning_sql()
     in_context()
     llama()
     shapes()
     english()
+    any_database()
     rl = rl_result()
     print("RL result:", rl or "not yet: drawing the M7 rows as 'running'")
     the_climb(rl)
