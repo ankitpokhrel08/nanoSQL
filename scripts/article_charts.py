@@ -1,7 +1,7 @@
 """Charts for the write-up, drawn like notes in a notebook: sketchy bars on graph paper, red-pen circles and notes.
 
     python scripts/article_charts.py          # -> artifacts/article/{1_the_climb,2_what_each_idea_bought,3_harder_questions,
-                                              #    m1_learning_sql}.png
+                                              #    m1_learning_sql, m15_in_context}.png
 
 Font: Kalam (Google Fonts, OFL) in artifacts/article/fonts/. Numbers come from the milestone reports; the RL row
 (M7) reads artifacts/runs/anyschema/coder15_rl/eval.json and shows "running" until that file exists.
@@ -279,8 +279,55 @@ def learning_sql():
     p.save("m1_learning_sql")
 
 
+# ---------------------------------------------------------------------------
+# M1.5: in-context copying appears when related queries share a document (numbers: M1.5 report, section 1-2)
+# ---------------------------------------------------------------------------
+def in_context():
+    ks = [0, 1, 2, 4, 8]
+    single = [11.5, 11.3, 10.5, 9.8, 10.5]         # M1: one query per training document
+    bursty = [12.6, 99.6, 99.6, 99.8, 99.4]        # 30% of documents hold 3-5 related queries
+    split = [12.6, 12.2, 14.1, 12.2, 14.8]         # bursty model, examples split by <|endoftext|>
+    p = Page()
+    p.title("Learning from the prompt", "same 12M model, only the training data changed")
+    x0, x1, yt, yb = 250, 1000, 300, 840
+    X = lambda i: x0 + (x1 - x0) * i / 4
+    Y = lambda v: yb - (yb - yt) * v / 100
+    p.ax.add_line(sketchy(matplotlib.lines.Line2D([x0, x1 + 30], [yb, yb], color=INK, lw=1.8, zorder=4)))
+    p.ax.add_line(sketchy(matplotlib.lines.Line2D([x0, x0], [yb, yt - 20], color=INK, lw=1.8, zorder=4)))
+    for v in (0, 50, 100):
+        p.text(x0 - 16, Y(v), f"{v}%", 20, color=SOFT, ha="right")
+    for i, k in enumerate(ks):
+        p.text(X(i), yb + 30, str(k), 21, color=SOFT, ha="center")
+    p.text((x0 + x1) / 2, yb + 70, "examples in the prompt", 21, color=SOFT, ha="center")
+    p.text(x0 - 16, yt - 50, "copies the city from the examples", 21, color=SOFT)
+    for vals, color, dashed in ((single, PENCIL, False), (split, PENCIL, True), (bursty, BLUE, False)):
+        line = matplotlib.lines.Line2D([X(i) for i in range(5)], [Y(v) for v in vals], color=color, lw=3.2,
+                                       zorder=5, linestyle=(0, (6, 5)) if dashed else "-")
+        p.ax.add_line(sketchy(line))
+        for i, v in enumerate(vals):
+            p.ax.add_patch(sketchy(Ellipse((X(i), Y(v)), 16, 16, facecolor=color, edgecolor=INK, lw=1.4,
+                                           zorder=6), 0.5))
+    p.text(X(4) + 30, Y(99.4), "bursty documents", 22, bold=True, color=BLUE)
+    p.text(X(4) + 30, Y(16) - 14, "same, but examples split\ninto separate documents", 19, color=SOFT)
+    p.text(X(4) + 30, Y(8) + 12, "one query per document", 19, color=SOFT)
+
+    # what a bursty training document looks like
+    p.ax.add_patch(sketchy(Rectangle((1080, 470), 470, 170, facecolor="#FFFFFF", edgecolor=INK, lw=1.6, zorder=5)))
+    p.text(1098, 498, "a bursty training document", 21, bold=True)
+    p.ax.text(1098, 528, "... WHERE city = 'Pokhara'\n... WHERE city = 'Pokhara'\n... WHERE city = 'Pokhara'",
+              fontsize=pt(16), family="DejaVu Sans Mono", color=BLUE, va="top", zorder=6, linespacing=1.5)
+    p.circle(X(1), Y(99.6), 56, 56)
+    p.note(X(1) + 50, Y(99.6) + 110, "one example is enough: 99.6%", px=24, to=(X(1) + 10, Y(99.6) + 30),
+           frm=(X(1) + 40, Y(99.6) + 100), rad=-0.2)
+    p.note(X(0) + 120, Y(24), "no examples: a 1-in-8 guess", px=21, to=(X(0) + 10, Y(12.6) - 12), rad=0.3)
+    p.text(190, 952, "Chan et al. 2022: in-context learning comes from how the training data is arranged", 19,
+           color=SOFT)
+    p.save("m15_in_context")
+
+
 def main():
     learning_sql()
+    in_context()
     rl = rl_result()
     print("RL result:", rl or "not yet: drawing the M7 rows as 'running'")
     the_climb(rl)
