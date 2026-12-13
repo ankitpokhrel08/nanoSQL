@@ -43,8 +43,11 @@ the base, 74 MB).
 
 | | Spider test (one / voting) | Spider dev (one / voting) | User's 100 (one / voting) |
 |---|---|---|---|
+| untrained base | 54.8 / – | 58.0 / – | 66 / – |
 | after step 1 | 64.6 / 69.6 | 64.1 / 67.1 | 90 / 92 |
 | **after step 2 (released)** | **69.0 / 70.9** | **67.9 / 70.3** | 85 / 86 |
+
+The untrained base writes SQL over several lines, so it is scored with `anyschema.py eval --multiline`.
 
 On Hugging Face: [model](https://huggingface.co/ankitpokhrel/nanoSQL-Coder-1.5B-RL) ·
 [data](https://huggingface.co/datasets/ankitpokhrel/nanoSQL-data). Or download it from the [m7 release](https://github.com/ankitpokhrel08/nanoSQL/releases/tag/m7) (the base model downloads
