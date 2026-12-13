@@ -17,8 +17,6 @@ time. **Try it: [nanosql.streamlit.app](https://nanosql.streamlit.app/).**
 
 ![nanoSQL answering questions and refusing DROP / DELETE](https://huggingface.co/ankitpokhrel/nanoSQL-Coder-1.5B-RL/resolve/main/demo.gif)
 
-[Watch as video (MP4)](https://huggingface.co/ankitpokhrel/nanoSQL-Coder-1.5B-RL/resolve/main/demo.mp4)
-
 | | |
 |---|---|
 | base | Qwen2.5-Coder-1.5B: 1.54B parameters, Apache 2.0 |

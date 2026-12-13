@@ -1,4 +1,4 @@
-"""Record the app answering questions, with handwritten subtitles -> assets/demo.mp4 and assets/demo.gif.
+"""Record the app answering questions, with handwritten subtitles -> assets/demo.gif (and artifacts/article/demo.mp4).
 
     # 1. the app, exactly as the public demo runs it (8-bit GGUF, demo databases)
     NANOSQL_ADAPTER=$PWD/artifacts/hf/nanoSQL-Coder-1.5B-RL-Q8_0.gguf \
@@ -20,7 +20,8 @@ from PIL import Image, ImageDraw, ImageFont
 from nanosql.paths import ARTIFACTS, ROOT
 
 URL = "http://localhost:8597"
-OUT = ROOT / "assets"
+OUT = ROOT / "assets"  # the GIF, shown in the READMEs
+VIDEO = ARTIFACTS / "article" / "demo.mp4"  # for posts, not in git
 WORK = ARTIFACTS / "demo_video"
 FONT = ARTIFACTS / "article" / "fonts" / "Kalam-Bold.ttf"
 W, H, SCALE = 1280, 800, 1.5  # browser viewport, screenshot scale
@@ -131,11 +132,11 @@ def render(frames, captions):
     OUT.mkdir(exist_ok=True)
     seq = ["-framerate", str(FPS), "-i", str(WORK / "%05d.png")]
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *seq, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "22",
-                    "-vf", "scale=1600:-2", str(OUT / "demo.mp4")], check=True)
+                    "-vf", "scale=1600:-2", str(VIDEO)], check=True)
     gif_vf = "fps=8,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer"
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *seq, "-vf", gif_vf, str(OUT / "demo.gif")], check=True)
-    for f in ("demo.mp4", "demo.gif"):
-        print(f"wrote {OUT / f}: {(OUT / f).stat().st_size / 1e6:.1f} MB")
+    for f in (VIDEO, OUT / "demo.gif"):
+        print(f"wrote {f}: {f.stat().st_size / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

@@ -7,10 +7,6 @@ then pushed until it was good enough to use.
 
 ![nanoSQL answering questions and refusing DROP / DELETE](assets/demo.gif)
 
-[Watch as video (MP4)](assets/demo.mp4)
-
-![Execution accuracy by milestone](reports/progress.png)
-
 ## The story
 
 nanoSQL started with nothing pretrained. A byte-level BPE tokenizer and an 11.5M GPT-2-style model, both written from
