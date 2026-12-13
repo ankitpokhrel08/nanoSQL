@@ -12,13 +12,13 @@ from pathlib import Path
 from nanosql import viz
 
 STAGES = ["M3\nours, 11M", "M4\nours, 27M\n+ English", "M3.5\nQwen 0.5B\n+ LoRA", "M5\nQwen 0.5B\n+ Spider",
-          "M5\n+ voting", "M6\nCoder 1.5B", "M6\nCoder 3B"]
-HUMAN = [28, 40.5, 66, 70, 72, 90, 90]
-SPIDER = [None, None, 19.3, 48.5, 56.5, 64.1, 67.4]
+          "M5\n+ voting", "M6\nCoder 1.5B", "M6\nCoder 3B", "M7\nCoder 1.5B\n+ RL"]
+HUMAN = [28, 40.5, 66, 70, 72, 90, 90, 85]
+SPIDER = [None, None, 19.3, 48.5, 56.5, 64.1, 67.4, 67.9]
 
 
 def main():
-    fig, axs = viz.setup(figsize=(11, 5.2))
+    fig, axs = viz.setup(figsize=(12, 5.2))
     ax = axs[0][0]
     viz.style(ax, "Execution accuracy by milestone (%)")
     xs = range(len(STAGES))
@@ -32,7 +32,7 @@ def main():
                         ha="center", fontsize=9, color=viz.INK2)
     ax.axvspan(-0.5, 1.5, color=viz.GRID, alpha=0.35, linewidth=0)
     ax.text(0.5, 3, "our own models,\nbuilt from scratch", ha="center", fontsize=8.5, color=viz.INK2)
-    ax.text(4, 3, "pretrained Qwen + LoRA", ha="center", fontsize=8.5, color=viz.INK2)
+    ax.text(4.5, 3, "pretrained Qwen + LoRA", ha="center", fontsize=8.5, color=viz.INK2)
     ax.set_xticks(list(xs), STAGES, fontsize=8.5)
     ax.set_ylim(0, 100)
     ax.set_xlim(-0.5, len(STAGES) - 0.5)

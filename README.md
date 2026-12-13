@@ -22,10 +22,35 @@ never seen, accuracy went from **20% to 48.5%** (M5).
 
 M6 made it useful. Code-pretrained Qwen2.5-Coder models lifted unseen databases to **64% (1.5B) and 67% (3B)** and
 the hand-written shop questions to **90%**. Execution voting (write 9 queries, keep the result most of them agree
-on) adds about 8 points. A local app answers questions over SQLite, Postgres or MySQL, and the database itself refuses
-anything but reading. Read the numbers honestly: about **65% on a database the model has never seen**, and about
-**90% on a database it has training questions for**. Still running: example column values in the prompt, and
-reinforcement learning (GRPO) that rewards queries returning the right rows (M7).
+on) adds a few points more. M7 trained the 1.5B with reinforcement learning (GRPO): it writes 8 queries per question
+and is rewarded for the ones that return the right rows. On Spider's official test set (2,147 questions, never used
+for any decision) one answer went from **64.6% to 69.0%**, and **70.9%** with voting. The price: the shop questions
+dropped from 90% to 85%. Read the numbers honestly: about **69% on a database the model has never seen**. A local app
+answers questions over SQLite, Postgres or MySQL, and the database itself refuses anything but reading.
+
+## The model
+
+**nanoSQL-Coder-1.5B-RL** = [Qwen2.5-Coder-1.5B](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B) (1.54B parameters,
+Apache 2.0) + a LoRA adapter (rank 16 on every attention and MLP projection: **18.5M trainable parameters**, 1.2% of
+the base, 74 MB).
+
+| step | what | data |
+|---|---|---|
+| 1. fine-tune | LoRA, next-token loss on the SQL only | Spider train (8,656 questions, 146 databases) + as many shop questions; schema with keys in the prompt |
+| 2. reinforcement learning | GRPO, 300 steps: 8 samples per question, reward = same rows as the reference, KL to step 1 | Spider train questions whose answer is not empty |
+
+| | Spider test (one / voting) | Spider dev (one / voting) | Ankit's 100 (one / voting) |
+|---|---|---|---|
+| after step 1 | 64.6 / 69.6 | 64.1 / 67.1 | 90 / 92 |
+| **after step 2 (released)** | **69.0 / 70.9** | **67.9 / 70.3** | 85 / 86 |
+
+Download it from the [m7 release](https://github.com/ankitpokhrel08/nanoSQL/releases/tag/m7) (the base model downloads
+from Hugging Face on first use):
+
+```bash
+mkdir -p artifacts/runs/anyschema/coder15_rl/adapter
+gh release download m7 -R ankitpokhrel08/nanoSQL -D artifacts/runs/anyschema/coder15_rl/adapter
+```
 
 ## How it is tested
 
@@ -45,15 +70,15 @@ Every report states its predictions before the run and compares them with the ou
 
 | | milestone | headline | report |
 |---|---|---|---|
-| M1 | GPT-2-style model from scratch | **98.6%** valid SQL from an 11.5M model | [report](reports/m1-gpt-from-scratch/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/releases/tag/m1-gpt-from-scratch) |
+| M1 | GPT-2-style model from scratch | **98.6%** valid SQL from an 11.5M model | [report](reports/m1-gpt-from-scratch/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m1-gpt-from-scratch) |
 | M1.5 | GPT-3 experiments | in-context learning **13% → 99.6%** from bursty data alone | [report](reports/m1.5-gpt3-experiments/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m1.5-gpt3-experiments) |
 | M2 | GPT-2 → nanoLLaMA | RMSNorm, SwiGLU, RoPE, GQA: same loss **~300 steps sooner**, **3× smaller** KV cache | [report](reports/m2-nanollama/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m2) |
 | M3 | First question → SQL | **97%** on template wording, **28%** on hand-written questions | [report](reports/m3-question-to-sql/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m3) |
 | M3.5 | Diagnostics | Qwen 0.5B + LoRA on the same data: **66%**. The bottleneck is English | [report](reports/m3.5-diagnostics/) |
 | M4 | Pretrain our own 27M on English | 1B tokens: hand-written **28% → 40.5%** | [report](reports/m4-pretraining/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m4) |
 | M5 | Any schema (Spider) | unseen databases **20% → 48.5%** | [report](reports/m5-any-schema/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m5) |
-| M6 | Production | Coder 1.5B / 3B: unseen **64% / 67%**, hand-written **90%**; voting; safe local app | [report](reports/m6-production/) |
-| M7 | Reinforcement learning | GRPO with an execution reward. *Running* | |
+| M6 | Production | Coder 1.5B / 3B: unseen **64% / 67%**, hand-written **90%**; voting; safe local app | [report](reports/m6-production/) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m6) |
+| M7 | Reinforcement learning | GRPO, reward = right rows: Spider test **64.6% → 69.0%** (70.9% with voting) | [model](https://github.com/ankitpokhrel08/nanoSQL/releases/tag/m7) · [tag](https://github.com/ankitpokhrel08/nanoSQL/tree/m7) |
 
 ## Ask your own database
 
@@ -63,7 +88,7 @@ streamlit run src/nanosql/app/web.py        # upload a SQLite file or paste a Po
 python scripts/askdb.py --db my.sqlite      # same thing in the terminal
 ```
 
-The app runs locally on CPU or an Apple GPU (Qwen2.5-Coder-1.5B + our LoRA: about 3 s a question on a laptop). Every
+The app runs locally on CPU or an Apple GPU (nanoSQL-Coder-1.5B-RL: about 3 s a question on a laptop; download it first, see [The model](#the-model)). Every
 answer shows the exact query
 that ran, translated to your database's dialect by sqlglot, with a Copy button.
 
@@ -86,16 +111,6 @@ field can be overridden from the command line. Each report lists the exact comma
 ```bash
 python kaggle/run.py --name coder15 \
   "python scripts/anyschema.py train --arm B --keys --model Qwen/Qwen2.5-Coder-1.5B --grad-ckpt --name coder15_B"
-```
-
-To try the from-scratch M1 model (attached to its release):
-
-```bash
-python scripts/build_data.py --n 1000     # shop.db: generated queries need it to run
-mkdir -p artifacts/runs/pretrain/gpt2_sql/checkpoints artifacts/tokenizers
-gh release download m1-gpt-from-scratch -p model.pt -O artifacts/runs/pretrain/gpt2_sql/checkpoints/best.pt
-gh release download m1-gpt-from-scratch -p sql_2048.json -O artifacts/tokenizers/sql_2048.json
-python scripts/generate.py                # type a prefix, get SQL + its rows
 ```
 
 ## Layout
