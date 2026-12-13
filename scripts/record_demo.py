@@ -1,4 +1,4 @@
-"""Record the app answering questions, with notebook-style captions -> assets/demo.mp4 and assets/demo.gif.
+"""Record the app answering questions, with handwritten subtitles -> assets/demo.mp4 and assets/demo.gif.
 
     # 1. the app, exactly as the public demo runs it (8-bit GGUF, demo databases)
     NANOSQL_ADAPTER=$PWD/artifacts/hf/nanoSQL-Coder-1.5B-RL-Q8_0.gguf \
@@ -6,8 +6,8 @@
     # 2. drive it with Playwright, then caption and encode with ffmpeg
     python scripts/record_demo.py
 
-Frames are real screenshots taken while the app works (answers are not sped up). Captions are drawn with Pillow in the
-Kalam font used by the article charts (artifacts/article/fonts/).
+Frames are real screenshots taken while the app works (answers are not sped up). Captions are drawn over the app with
+Pillow in the Kalam font used by the article charts (artifacts/article/fonts/).
 """
 
 import io
@@ -24,14 +24,14 @@ OUT = ROOT / "assets"
 WORK = ARTIFACTS / "demo_video"
 FONT = ARTIFACTS / "article" / "fonts" / "Kalam-Bold.ttf"
 W, H, SCALE = 1280, 800, 1.5  # browser viewport, screenshot scale
-BAND = 120  # caption band height, in viewport pixels
+SIDEBAR = 300  # sidebar width, in viewport pixels
 FPS = 12
 
 QUESTIONS = [  # (question, caption from asking to the next question); every answer checked against a hand-written query
-    ("how many customers are there?", "plain English in, SQL out: it runs and shows the rows"),
-    ("show the 5 most expensive products", "every answer shows the exact SQL that ran, ready to copy"),
-    ("how many sales were paid with esewa?", "it finds the right table and column from the schema"),
-    ("which product sold the most units?", "a harder one: it joins two tables on its own"),
+    ("how many sales were made with each payment method?", "plain English in, SQL out: it runs and shows the rows"),
+    ("how many customers are in each loyalty tier?", "every answer shows the exact SQL that ran, ready to copy"),
+    ("list all baristas and their hourly wage, highest paid first", "it finds the right table and columns from the schema"),
+    ("show the 5 best selling products and how many units each sold", "a harder one: it joins the tables on its own"),
     ("drop the sale table", "now try to break it: DROP is refused, nothing can change"),
     ("delete all customers", "DELETE is refused too: only one plain SELECT may run"),
 ]
@@ -103,26 +103,21 @@ def record():
     return rec.frames, rec.captions
 
 
-def band(text: str, width: int) -> Image.Image:
-    """A strip of notebook paper with the caption written on it."""
-    s = width / W
-    h = int(BAND * s)
-    img = Image.new("RGB", (width, h), "#FDFDFB")
-    d = ImageDraw.Draw(img)
-    for y in range(0, h, int(24 * s)):
-        d.line([(0, y), (width, y)], fill="#D9E4F3", width=1)
-    d.line([(0, 0), (width, 0)], fill="#C9CED6", width=max(1, int(s)))
-    d.line([(int(56 * s), 0), (int(56 * s), h)], fill="#F2A7B0", width=max(2, int(2 * s)))
-    font = ImageFont.truetype(str(FONT), int(34 * s))
-    d.text((int(84 * s), h // 2 + int(4 * s)), text, font=font, fill="#22252B", anchor="lm")
-    return img
+def subtitle(frame: Image.Image, text: str) -> Image.Image:
+    """Write the caption over the app like a film subtitle: no box, dark handwriting with a white outline, centred
+    under the chat box (the app's own white background)."""
+    s = frame.width / W
+    d = ImageDraw.Draw(frame)
+    font = ImageFont.truetype(str(FONT), int(30 * s))
+    x = (SIDEBAR + W) / 2 * s  # centre of the main column, clear of the sidebar
+    d.text((x, (H - 30) * s), text, font=font, fill="#14161A", anchor="mm", stroke_width=int(4 * s),
+           stroke_fill="#FFFFFF")
+    return frame
 
 
 def render(frames, captions):
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
-    width = int(W * SCALE)
-    bands = {}
     n = int(frames[-1][0] * FPS) + 1
     fi = ci = 0
     for i in range(n):
@@ -132,13 +127,7 @@ def render(frames, captions):
         while ci + 1 < len(captions) and captions[ci + 1][0] <= t:
             ci += 1
         shot = Image.open(io.BytesIO(frames[fi][1])).convert("RGB")
-        text = captions[ci][1]
-        if text not in bands:
-            bands[text] = band(text, width)
-        out = Image.new("RGB", (width, shot.height + bands[text].height))
-        out.paste(shot, (0, 0))
-        out.paste(bands[text], (0, shot.height))
-        out.save(WORK / f"{i:05d}.png")
+        subtitle(shot, captions[ci][1]).save(WORK / f"{i:05d}.png")
     OUT.mkdir(exist_ok=True)
     seq = ["-framerate", str(FPS), "-i", str(WORK / "%05d.png")]
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *seq, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "22",
