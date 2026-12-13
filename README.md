@@ -5,6 +5,10 @@ then pushed until it was good enough to use.
 
 **Try it: [nanosql.streamlit.app](https://nanosql.streamlit.app/)** (three demo databases, or upload your own SQLite file)
 
+![nanoSQL answering questions and refusing DROP / DELETE](assets/demo.gif)
+
+[Watch as video (MP4)](assets/demo.mp4)
+
 ![Execution accuracy by milestone](reports/progress.png)
 
 ## The story

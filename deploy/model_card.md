@@ -15,6 +15,10 @@ Ask a database a question in plain English, get back SQL that runs. A LoRA adapt
 [nanoSQL](https://github.com/ankitpokhrel08/nanoSQL), a learning project that built a text-to-SQL model one paper at a
 time. **Try it: [nanosql.streamlit.app](https://nanosql.streamlit.app/).**
 
+![nanoSQL answering questions and refusing DROP / DELETE](https://huggingface.co/ankitpokhrel/nanoSQL-Coder-1.5B-RL/resolve/main/demo.gif)
+
+[Watch as video (MP4)](https://huggingface.co/ankitpokhrel/nanoSQL-Coder-1.5B-RL/resolve/main/demo.mp4)
+
 | | |
 |---|---|
 | base | Qwen2.5-Coder-1.5B: 1.54B parameters, Apache 2.0 |
