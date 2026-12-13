@@ -2,7 +2,7 @@
 
 **Result: 98.6% of unconditionally generated queries execute on `shop.db`** (target ≥ 90%).
 
-Tag [`m1-gpt-from-scratch`](https://github.com/ankitpokhrel08/nanoSQL/releases/tag/m1-gpt-from-scratch) · Papers: Transformer (Vaswani 2017),
+Tag [`m1-gpt-from-scratch`](https://github.com/ankitpokhrel08/nanoSQL/tree/m1-gpt-from-scratch) · Papers: Transformer (Vaswani 2017),
 GPT-1 (Radford 2018), GPT-2 (Radford 2019), BPE (Sennrich 2015)
 
 An 11.5M-parameter decoder-only Transformer and a byte-level BPE tokenizer, both written from scratch and trained
