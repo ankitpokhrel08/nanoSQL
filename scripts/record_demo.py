@@ -116,37 +116,71 @@ def subtitle(frame: Image.Image, text: str) -> Image.Image:
     return frame
 
 
-def intro_card(width: int, height: int) -> Image.Image:
-    """Title card for the video: "Introducing nanoSQL" on the app's white, in the caption handwriting."""
+def intro_frames(width: int, height: int):
+    """Title card typed out like a typewriter: "Introducing", "nanoSQL", then the tagline, with a blinking cursor.
+    Each line types from where it will finally sit, so nothing shifts as letters appear. Yields PIL images."""
     s = width / 1600
-    img = Image.new("RGB", (width, height), "#FFFFFF")
-    d = ImageDraw.Draw(img)
     small = ImageFont.truetype(str(FONT).replace("Bold", "Regular"), int(46 * s))
     big = ImageFont.truetype(str(FONT), int(170 * s))
+    measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
     cx, cy = width / 2, height / 2
-    d.text((cx, cy - 150 * s), "Introducing", font=small, fill="#5B6270", anchor="mm")
-    nano_w, sql_w = d.textlength("nano", font=big), d.textlength("SQL", font=big)
-    x0 = cx - (nano_w + sql_w) / 2
-    d.text((x0, cy), "nano", font=big, fill="#14161A", anchor="lm")
-    d.text((x0 + nano_w, cy), "SQL", font=big, fill="#0B6E66", anchor="lm")
-    d.text((cx, cy + 150 * s), "ask your database in plain English", font=small, fill="#5B6270", anchor="mm")
-    return img
+    lines = [  # (text, font, y, colour of each character)
+        ("Introducing", small, cy - 150 * s, ["#5B6270"] * 11),
+        ("nanoSQL", big, cy, ["#14161A"] * 4 + ["#0B6E66"] * 3),
+        ("ask your database in plain English", small, cy + 150 * s, ["#5B6270"] * 34),
+    ]
+    per_frame = [1, 0.5, 2]  # characters typed per frame (0.5: two frames per letter, so the name lands slower)
+
+    def draw(shown: list[int], cursor: bool):
+        img = Image.new("RGB", (width, height), "#FFFFFF")
+        d = ImageDraw.Draw(img)
+        end = None
+        for (text, font, y, colours), n in zip(lines, shown):
+            x = cx - measure.textlength(text, font=font) / 2
+            for ch, col in zip(text[:n], colours):
+                d.text((x, y), ch, font=font, fill=col, anchor="lm")
+                x += measure.textlength(ch, font=font)
+            if n:
+                end = (x, y, font.size)
+        if cursor and end:
+            x, y, size = end
+            d.rectangle([x + 4 * s, y - size * 0.42, x + 4 * s + max(3, int(4 * s)), y + size * 0.38], fill="#0B6E66")
+        return img
+
+    shown, frame = [0, 0, 0], 0
+    for i, (text, _, _, _) in enumerate(lines):
+        typed = 0.0
+        while shown[i] < len(text):
+            typed += per_frame[i]
+            shown[i] = min(len(text), int(typed))
+            yield draw(shown, True)
+            frame += 1
+        for k in range(4):  # short pause before the next line
+            yield draw(shown, True)
+    for k in range(20):  # hold, cursor blinking
+        yield draw(shown, (k // 4) % 2 == 0)
 
 
-def add_intro(video, seconds: float = 3.0, fade: float = 0.6):
-    """Prepend the title card to the video, fading into the demo."""
+def add_intro(video, fade: float = 0.5):
+    """Prepend the typed title card to the video, fading into the demo."""
     probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                             "stream=width,height", "-of", "csv=p=0", str(video)], capture_output=True, text=True)
     width, height = map(int, probe.stdout.strip().split(","))
-    card = WORK / "intro.png"
-    intro_card(width, height).save(card)
+    frames = WORK / "intro"
+    shutil.rmtree(frames, ignore_errors=True)
+    frames.mkdir(parents=True)
+    n = 0
+    for n, img in enumerate(intro_frames(width, height), 1):
+        img.save(frames / f"{n:04d}.png")
+    seconds = n / FPS
     plain = video.with_name(video.stem + "_plain.mp4")
     shutil.move(video, plain)
     try:
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-framerate", str(FPS), "-t", str(seconds),
-                    "-i", str(card), "-i", str(plain), "-filter_complex",
-                    f"[0]fps={FPS},format=yuv420p,setsar=1,settb=AVTB[a];[1]fps={FPS},format=yuv420p,setsar=1,settb=AVTB[b];"
-                    f"[a][b]xfade=transition=fade:duration={fade}:offset={seconds - fade}",
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS), "-i", str(frames / "%04d.png"),
+                        "-i", str(plain), "-filter_complex",
+                        f"[0]fps={FPS},format=yuv420p,setsar=1,settb=AVTB[a];"
+                        f"[1]fps={FPS},format=yuv420p,setsar=1,settb=AVTB[b];"
+                        f"[a][b]xfade=transition=fade:duration={fade}:offset={seconds - fade}",
                         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "22", "-r", str(FPS), str(video)], check=True)
     except subprocess.CalledProcessError:
         shutil.move(plain, video)
