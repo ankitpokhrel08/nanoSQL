@@ -3,6 +3,8 @@
 Ask a database a question in plain English and get back SQL that runs. Built from scratch, one paper at a time,
 then pushed until it was good enough to use.
 
+**Try it: [nanosql.streamlit.app](https://nanosql.streamlit.app/)** (three demo databases, or upload your own SQLite file)
+
 ![Execution accuracy by milestone](reports/progress.png)
 
 ## The story
@@ -93,7 +95,7 @@ The app runs locally on CPU or an Apple GPU (nanoSQL-Coder-1.5B-RL: about 3 s a 
 answer shows the exact query
 that ran, translated to your database's dialect by sqlglot, with a Copy button.
 
-**Public demo.** [`deploy/streamlit/`](deploy/streamlit/) runs the same app on Streamlit Community Cloud (free, 2.7 GB):
+**Public demo: [nanosql.streamlit.app](https://nanosql.streamlit.app/).** [`deploy/streamlit/`](deploy/streamlit/) runs the same app on Streamlit Community Cloud (free, 2.7 GB):
 three demo databases plus SQLite upload, no connection URLs, and the model as an 8-bit GGUF run by llama.cpp (1.65 GB,
 no torch). 8-bit costs almost nothing: Spider dev 67.9 → 67.6, User's 100 85 → 84.
 
