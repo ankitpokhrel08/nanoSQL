@@ -1,7 +1,8 @@
 """Charts for the write-up, drawn like notes in a notebook: sketchy bars on graph paper, red-pen circles and notes.
 
     python scripts/article_charts.py          # -> artifacts/article/{1_the_climb,2_what_each_idea_bought,3_harder_questions,
-                                              #    m1_learning_sql, m15_in_context, m2_llama, m3_shapes, m4_english, m5_any_database}.png
+                                              #    m1_learning_sql, m15_in_context, m2_llama, m3_shapes, m4_english, m5_any_database,
+#    m6_coder_voting}.png
 
 Font: Kalam (Google Fonts, OFL) in artifacts/article/fonts/. Numbers come from the milestone reports; the RL row
 (M7) reads artifacts/runs/anyschema/coder15_rl/eval.json and shows "running" until that file exists.
@@ -464,7 +465,46 @@ def any_database():
     p.save("m5_any_database")
 
 
+# ---------------------------------------------------------------------------
+# M6: code-pretrained bases + execution voting, on never-seen databases (eval.json of each run)
+# ---------------------------------------------------------------------------
+def coder_voting():
+    rows = [("Qwen 0.5B", "Spider dev", 48.5, 56.5),
+            ("Qwen Coder 1.5B", "Spider dev", 64.1, 67.1),
+            ("Qwen Coder 3B", "Spider dev", 67.6, 71.0),
+            ("Qwen Coder 1.5B", "official Spider test, 2,147 untouched questions", 64.6, 69.6)]
+    p = Page()
+    p.title("Bigger, code-trained, and asking 9 times", "databases the model never saw in training")
+    x0, scale, y0, rh = 690, 520, 320, 112
+    p.legend(x0, 250, [("one answer", PENCIL, False), ("best of 9, by vote", BLUE, False)])
+    for i, (name, sub, a, b) in enumerate(rows):
+        y = y0 + i * rh + (24 if i == 3 else 0)
+        if i == 3:
+            p.ax.plot([190, 1550], [y - 52, y - 52], color=SOFT, lw=1.2, linestyle=(0, (4, 4)), zorder=2)
+        p.text(190, y + 4, name, 26, bold=True)
+        p.text(190, y + 36, sub, 18, color=SOFT)
+        p.bar(x0, y - 16, scale * a / 100, 28, PENCIL)
+        p.text(x0 + scale * a / 100 + 12, y - 2, f"{a:g}%", 21)
+        p.bar(x0, y + 18, scale * b / 100, 28, BLUE)
+        p.text(x0 + scale * b / 100 + 12, y + 32, f"{b:g}%", 23, bold=True)
+    p.note(1300, y0 - 4, "code-pretrained 1.5B:\n+16 over the 0.5B", px=21,
+           frm=(1292, y0 + 6), to=(x0 + scale * 0.641 + 76, y0 + rh - 2), rad=-0.2)
+    p.circle(x0 + scale * 0.671 + 48, y0 + rh + 32, 106, 46)
+    p.note(1300, y0 + 1.6 * rh + 16, "the one I kept: same as\nthe 3B on my questions,\ntwice as fast", px=20,
+           frm=(1292, y0 + 1.6 * rh + 4), to=(x0 + scale * 0.671 + 104, y0 + rh + 32), rad=0.2)
+    p.note(1300, y0 + 3 * rh + 50, "untouched test set,\nsame score: no\noverfitting", px=20,
+           frm=(1292, y0 + 3 * rh + 46), to=(x0 + scale * 0.696 + 86, y0 + 3 * rh + 56), rad=0)
+
+    # how voting works
+    p.ax.add_patch(sketchy(Rectangle((190, 838), 1360, 86, facecolor="#FFFFFF", edgecolor=INK, lw=1.6, zorder=5)))
+    p.text(212, 866, "how voting works", 22, bold=True)
+    p.text(212, 900, "write 9 queries, run them all, group the ones that return the same rows, keep the biggest group",
+           19, color=SOFT)
+    p.save("m6_coder_voting")
+
+
 def main():
+    coder_voting()
     learning_sql()
     in_context()
     llama()
