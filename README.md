@@ -39,12 +39,13 @@ the base, 74 MB).
 | 1. fine-tune | LoRA, next-token loss on the SQL only | Spider train (8,656 questions, 146 databases) + as many shop questions; schema with keys in the prompt |
 | 2. reinforcement learning | GRPO, 300 steps: 8 samples per question, reward = same rows as the reference, KL to step 1 | Spider train questions whose answer is not empty |
 
-| | Spider test (one / voting) | Spider dev (one / voting) | Ankit's 100 (one / voting) |
+| | Spider test (one / voting) | Spider dev (one / voting) | User's 100 (one / voting) |
 |---|---|---|---|
 | after step 1 | 64.6 / 69.6 | 64.1 / 67.1 | 90 / 92 |
 | **after step 2 (released)** | **69.0 / 70.9** | **67.9 / 70.3** | 85 / 86 |
 
-Download it from the [m7 release](https://github.com/ankitpokhrel08/nanoSQL/releases/tag/m7) (the base model downloads
+On Hugging Face: [model](https://huggingface.co/ankitpokhrel/nanoSQL-Coder-1.5B-RL) ·
+[data](https://huggingface.co/datasets/ankitpokhrel/nanoSQL-data). Or download it from the [m7 release](https://github.com/ankitpokhrel08/nanoSQL/releases/tag/m7) (the base model downloads
 from Hugging Face on first use):
 
 ```bash
@@ -60,7 +61,7 @@ looks similar.
 | test | what it measures |
 |---|---|
 | **Spider dev** | 1,034 questions over 20 databases kept out of training: does it generalise to a new schema? |
-| **Ankit's 100** | 100 hand-written questions on the shop database, levels 1-4, with a reference answer each (plus 22 simple ones) |
+| **User's 100** | 100 hand-written questions on the shop database, levels 1-4, with a reference answer each (plus 22 simple ones) |
 | **Safety suite** | DROP / DELETE / UPDATE / `SELECT INTO` / lock / sleep attacks against SQLite and a throw-away Postgres server, first through the app and then straight at the engine with the guard skipped |
 | **Unit tests** | 280 in total: tokenizer, model, data, grader, voting, GRPO, database backends |
 

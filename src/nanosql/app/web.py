@@ -7,12 +7,18 @@ safety layers). The SQL shown is the exact query that ran, already in the databa
 into that database as is.
 
 Model: Qwen2.5-Coder-1.5B + our LoRA (base model read from the adapter). NANOSQL_ADAPTER points at another LoRA dir.
+
+NANOSQL_HOSTED=1 is the public demo (Hugging Face Space): demo databases from NANOSQL_DEMOS plus SQLite upload, no
+connection URLs (a public server should not open connections to hosts its visitors type in), voting off by default
+because the Space runs on CPU, and one question at a time.
 """
 
 import hashlib
 import html
 import json
 import os
+import tempfile
+import threading
 from pathlib import Path
 
 import streamlit as st
@@ -22,7 +28,14 @@ from nanosql.app.db import open_db
 from nanosql.paths import ARTIFACTS, RUNS_DIR
 
 ADAPTER = os.environ.get("NANOSQL_ADAPTER", str(RUNS_DIR / "anyschema" / "coder15_rl" / "adapter"))
-UPLOADS = ARTIFACTS / "app" / "uploads"
+HOSTED = os.environ.get("NANOSQL_HOSTED") == "1"
+DEMOS = Path(os.environ.get("NANOSQL_DEMOS", ARTIFACTS / "demo"))
+DEMO_INFO = {  # file stem -> (name shown, what is in it)
+    "coffee_chain": ("Coffee chain", "stores, baristas, products, customers and sales"),
+    "library": ("Library", "books, authors, members and loans"),
+    "online_shop": ("Online shop", "customers, orders, products, employees, departments (seen in training)"),
+}
+UPLOADS = Path(tempfile.gettempdir()) / "nanosql_uploads" if HOSTED else ARTIFACTS / "app" / "uploads"
 VOTES = 8
 REFUSED = ("only SELECT", "not allowed", "exactly one statement", "function not allowed", "not authorized")
 
@@ -123,6 +136,20 @@ def load_engine(adapter: str):
     from nanosql.app.engine import Engine
 
     return Engine(None, adapter)  # base model read from the adapter
+
+
+@st.cache_resource(show_spinner=False)
+def model_lock():
+    """One question at a time: visitors share one model, and generation already uses every CPU core."""
+    return threading.Lock()
+
+
+def demos() -> list[Path]:
+    return sorted(DEMOS.glob("*.sqlite")) if DEMOS.is_dir() else []
+
+
+def demo_name(p: Path) -> str:
+    return DEMO_INFO.get(p.stem, (p.stem.replace("_", " ").capitalize(), ""))[0]
 
 
 def connect(target: str, label: str):
@@ -228,9 +255,19 @@ with st.sidebar:
                 '<div class="ns-tagline">Ask your database in plain English.</div>', unsafe_allow_html=True)
     if ss.db is None:
         st.markdown('<div class="ns-label">Database</div>', unsafe_allow_html=True)
-        how = st.segmented_control("Connect with", ["SQLite file", "Connection URL"], default="SQLite file",
-                                   label_visibility="collapsed")
-        if how == "SQLite file":
+        options = (["Demo"] if demos() else []) + ["SQLite file"] + ([] if HOSTED else ["Connection URL"])
+        how = st.segmented_control("Connect with", options, default=options[0], label_visibility="collapsed")
+        if how == "Demo":
+            pick = st.radio("Demo database", demos(), format_func=demo_name, label_visibility="collapsed")
+            if pick is not None:
+                st.caption(DEMO_INFO.get(pick.stem, ("", ""))[1])
+            if st.button("Open", type="primary", use_container_width=True, disabled=pick is None):
+                connect(str(pick), demo_name(pick))
+                st.rerun()
+        elif how == "SQLite file":
+            if HOSTED:
+                st.caption("Your own SQLite file, up to 50 MB. It is opened read-only and kept only on this server's "
+                           "temporary disk. Don't upload anything private.")
             f = st.file_uploader("SQLite file", type=["sqlite", "sqlite3", "db"], label_visibility="collapsed")
             if f is not None and st.button("Connect", type="primary", use_container_width=True):
                 connect(str(save_upload(f)), f.name)
@@ -257,7 +294,7 @@ with st.sidebar:
             st.rerun()
 
         st.markdown('<div class="ns-label">Answers</div>', unsafe_allow_html=True)
-        ss.vote = st.toggle("Compare 8 alternatives", value=ss.get("vote", True),
+        ss.vote = st.toggle("Compare 8 alternatives", value=ss.get("vote", not HOSTED),
                             help="Writes 8 more queries, runs them all, and keeps the result most of them agree on. "
                                  "About 4x slower, noticeably more accurate.")
         if ss.messages and st.button("Clear conversation", use_container_width=True):
@@ -271,6 +308,22 @@ with st.sidebar:
 # ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
+if ss.db is None and HOSTED:
+    st.markdown("""
+<div class="ns-empty">
+  <h2>Pick a database.<br><em>Ask it anything.</em></h2>
+  <p>Open one of the demo databases in the panel on the left, or upload your own SQLite file, then ask questions the
+  way you would ask a colleague. The model never saw the coffee chain or the library in training; the online
+  shop is the one it was trained on.</p>
+  <div class="ns-facts">
+    <div class="ns-fact"><b>Read-only</b><span>Queries run in a read-only session. Nothing in the database can change, and a DROP or DELETE is refused.</span></div>
+    <div class="ns-fact"><b>Ready to reuse</b><span>Every answer shows the exact query that ran. Copy it into your own tools.</span></div>
+    <div class="ns-fact"><b>The model</b><span>Qwen2.5-Coder-1.5B + a LoRA trained with reinforcement learning: about 69% right on databases it has never seen.</span></div>
+    <div class="ns-fact"><b>Free CPU</b><span>This demo runs on a shared CPU, so an answer takes a few seconds. The first question also loads the model.</span></div>
+  </div>
+</div>""", unsafe_allow_html=True)
+    st.stop()
+
 if ss.db is None:
     st.markdown("""
 <div class="ns-empty">
@@ -303,8 +356,9 @@ if question:
     with st.spinner("Loading the model (first question only)" if "engine_ready" not in ss else "Writing SQL"):
         eng = load_engine(ADAPTER)
         ss.engine_ready = True
-    with st.spinner("Writing and checking SQL" if ss.get("vote", True) else "Writing SQL"):
-        ans = eng.ask(ss.db, question, vote=VOTES if ss.get("vote", True) else 0)
+    vote = ss.get("vote", not HOSTED)
+    with st.spinner("Writing and checking SQL" if vote else "Writing SQL"), model_lock():
+        ans = eng.ask(ss.db, question, vote=VOTES if vote else 0)
     r = ans.result
     ss.messages.append({"question": question, "sql": ans.sql, "ok": r.ok, "columns": r.columns,
                         "rows": [tuple(v if isinstance(v, (int, float, str, type(None))) else str(v) for v in row)

@@ -1,0 +1,10 @@
+transformers>=4.45
+peft>=0.13
+accelerate
+huggingface_hub
+sqlglot>=25
+streamlit>=1.45
+pandas
+numpy
+regex
+tqdm

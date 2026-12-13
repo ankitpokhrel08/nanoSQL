@@ -1,0 +1,18 @@
+# nanoSQL Space theme (same as the repo's .streamlit/config.toml, smaller upload limit)
+[theme]
+base = "light"
+primaryColor = "#0B6E66"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F6F7F9"
+textColor = "#14161A"
+borderColor = "#E6E8EC"
+baseRadius = "10px"
+
+[client]
+toolbarMode = "minimal"
+
+[server]
+maxUploadSize = 50
+
+[browser]
+gatherUsageStats = false

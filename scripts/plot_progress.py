@@ -3,7 +3,7 @@
     python scripts/plot_progress.py        # -> reports/progress.png
 
 Numbers are copied from the milestone reports (each links the run that produced it):
-    Ankit's 100    100 hand-written questions on the shop database (from M3.5 on; M3 scored on the same set)
+    User's 100    100 hand-written questions on the shop database (from M3.5 on; M3 scored on the same set)
     Spider dev     1,034 questions over 20 databases never seen in training (from M5 on)
 """
 
@@ -22,7 +22,7 @@ def main():
     ax = axs[0][0]
     viz.style(ax, "Execution accuracy by milestone (%)")
     xs = range(len(STAGES))
-    for ys, color, name in [(HUMAN, viz.BLUE, "Ankit's 100 (shop database, seen in training)"),
+    for ys, color, name in [(HUMAN, viz.BLUE, "User's 100 (shop database, seen in training)"),
                             (SPIDER, viz.ORANGE, "Spider dev (20 databases never seen)")]:
         pts = [(x, y) for x, y in zip(xs, ys) if y is not None]
         ax.plot([x for x, _ in pts], [y for _, y in pts], "-o", color=color, linewidth=2, markersize=8,
