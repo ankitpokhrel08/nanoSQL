@@ -25,7 +25,7 @@ import time
 
 import torch
 
-from nanosql.pretrained.prompt import prompt_text  # noqa: F401  (re-exported: qwen.prompt_text)
+from nanosql.pretrained.prompt import first_statement, prompt_text  # noqa: F401  (re-exported: qwen.prompt_text)
 
 DEFAULT_MODEL = "Qwen/Qwen2.5-0.5B"
 LORA_TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
@@ -56,8 +56,10 @@ def load(model_name: str = DEFAULT_MODEL, device: str = "cuda", half: bool | Non
 
 
 @torch.no_grad()
-def generate(model, tok, prompts: list[str], device: str, batch_size: int = 32, max_new: int = 128) -> list[str]:
-    """Greedy, batched with left padding. The SQL is one line, so the answer is cut at the first newline."""
+def generate(model, tok, prompts: list[str], device: str, batch_size: int = 32, max_new: int = 128,
+             multiline: bool = False) -> list[str]:
+    """Greedy, batched with left padding. Our models write the SQL on one line, so the answer is cut at the first
+    newline; multiline=True reads the first statement however it is laid out (untrained models, prompt.first_statement)."""
     model.eval()
     order = sorted(range(len(prompts)), key=lambda i: len(prompts[i]))  # similar lengths per batch: less padding
     res = [None] * len(prompts)
@@ -66,7 +68,8 @@ def generate(model, tok, prompts: list[str], device: str, batch_size: int = 32, 
         enc = tok([prompts[i] for i in idx], return_tensors="pt", padding=True).to(device)
         gen = model.generate(**enc, max_new_tokens=max_new, do_sample=False, pad_token_id=tok.pad_token_id)
         for i, row in zip(idx, gen[:, enc["input_ids"].shape[1]:]):
-            res[i] = tok.decode(row, skip_special_tokens=True).split("\n")[0].strip()
+            text = tok.decode(row, skip_special_tokens=True)
+            res[i] = first_statement(text) if multiline else text.split("\n")[0].strip()
     return res
 
 

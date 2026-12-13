@@ -42,3 +42,14 @@ def test_collate_pads_right_and_ignores_padding():
 def test_shots_come_from_different_levels():
     rows = [{"question": f"q{i}", "sql": "S", "level": 1 + i % 4} for i in range(40)]
     assert sorted(s["level"] for s in pick_shots(rows, 3)) == [1, 2, 3]
+
+
+def test_first_statement_reads_multiline_sql():
+    from nanosql.pretrained.prompt import first_statement
+
+    assert first_statement("SELECT name\nFROM singer\nORDER BY age DESC;\nThis query lists...") == \
+        "SELECT name FROM singer ORDER BY age DESC"
+    assert first_statement("```sql\nSELECT COUNT(*)\nFROM singer;\n```") == "SELECT COUNT(*) FROM singer"
+    assert first_statement("SELECT a FROM t\n\n### Question\nnext") == "SELECT a FROM t"
+    assert first_statement("-- count them\nSELECT 1") == "SELECT 1"
+    assert first_statement("SELECT count(*) FROM singer") == "SELECT count(*) FROM singer"  # one-line answers unchanged
