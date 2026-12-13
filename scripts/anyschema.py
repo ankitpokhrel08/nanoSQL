@@ -96,9 +96,16 @@ def build(args):
 def evaluate(args, model=None, tok=None):
     spider.download()
     device = pick_device("auto")
-    if model is None:
+    gen = None
+    if args.gguf:  # the 8-bit merged model the public demo runs (llama.cpp): greedy only
+        from nanosql.app.engine import GgufEngine
+
+        eng = GgufEngine(args.gguf)
+        gen = lambda prompts: [eng.greedy(p) for p in prompts]  # noqa: E731
+        args.vote = 0
+    elif model is None:
         model, tok = qwen.load(args.model, device)
-    if args.adapter and not hasattr(model, "peft_config"):
+    if gen is None and args.adapter and not hasattr(model, "peft_config"):
         from peft import PeftModel
 
         model = PeftModel.from_pretrained(model, args.adapter).to(device).eval()
@@ -122,7 +129,7 @@ def evaluate(args, model=None, tok=None):
         t0 = time.time()
         prompts = [qwen.prompt_text(spider.schema_text(r["db_id"], args.keys, args.values) if "db_id" in r else shop, r["question"])
                    for r in rows]
-        preds = qwen.generate(model, tok, prompts, device, batch_size=args.batch)
+        preds = gen(prompts) if gen else qwen.generate(model, tok, prompts, device, batch_size=args.batch)
         score = (lambda ps: score_by_db(rows, ps)) if name.startswith("spider") else \
             (lambda ps: score_predictions(connect_readonly(), rows, ps))
         m = score(preds)
@@ -266,6 +273,7 @@ def main():
     ap.add_argument("--max-hours", type=float, default=0, help="train: cut steps to fit this time budget")
     ap.add_argument("--vote", type=int, default=0, help="eval: also sample N answers per question, vote by result")
     ap.add_argument("--adapter", default=None, help="LoRA adapter directory (none = the base model)")
+    ap.add_argument("--gguf", default=None, help="eval: a merged GGUF model run by llama.cpp instead of --model/--adapter")
     ap.add_argument("--keys", action="store_true", help="add foreign keys to the schema text")
     ap.add_argument("--values", action="store_true", help="add example values of categorical columns (M6)")
     ap.add_argument("--splits", nargs="+", default=None)

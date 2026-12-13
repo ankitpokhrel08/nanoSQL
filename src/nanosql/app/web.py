@@ -35,6 +35,7 @@ DEMO_INFO = {  # file stem -> (name shown, what is in it)
     "library": ("Library", "books, authors, members and loans"),
     "online_shop": ("Online shop", "customers, orders, products, employees, departments (seen in training)"),
 }
+MAX_UPLOAD_MB = 50  # hosted only
 UPLOADS = Path(tempfile.gettempdir()) / "nanosql_uploads" if HOSTED else ARTIFACTS / "app" / "uploads"
 VOTES = 8
 REFUSED = ("only SELECT", "not allowed", "exactly one statement", "function not allowed", "not authorized")
@@ -133,6 +134,16 @@ st.markdown(CSS, unsafe_allow_html=True)
 # ---------------------------------------------------------------------------
 @st.cache_resource(show_spinner=False)
 def load_engine(adapter: str):
+    if adapter.endswith(".gguf"):  # merged 8-bit model (hosted demo): a local file or "user/repo/file.gguf" on the Hub
+        from nanosql.app.engine import GgufEngine
+
+        if not Path(adapter).exists():
+            from huggingface_hub import hf_hub_download
+
+            repo, name = adapter.rsplit("/", 1)
+            adapter = hf_hub_download(repo, name)
+        threads = int(os.environ.get("NANOSQL_THREADS", 0)) or None
+        return GgufEngine(adapter, threads=threads)
     from nanosql.app.engine import Engine
 
     return Engine(None, adapter)  # base model read from the adapter
@@ -269,7 +280,11 @@ with st.sidebar:
                 st.caption("Your own SQLite file, up to 50 MB. It is opened read-only and kept only on this server's "
                            "temporary disk. Don't upload anything private.")
             f = st.file_uploader("SQLite file", type=["sqlite", "sqlite3", "db"], label_visibility="collapsed")
-            if f is not None and st.button("Connect", type="primary", use_container_width=True):
+            too_big = HOSTED and f is not None and f.size > MAX_UPLOAD_MB * 1e6
+            if too_big:
+                st.markdown(f'<div class="ns-warn">This demo takes files up to {MAX_UPLOAD_MB} MB. Run the app '
+                            f'locally for bigger databases.</div>', unsafe_allow_html=True)
+            if f is not None and not too_big and st.button("Connect", type="primary", use_container_width=True):
                 connect(str(save_upload(f)), f.name)
                 st.rerun()
         else:
@@ -319,7 +334,7 @@ if ss.db is None and HOSTED:
     <div class="ns-fact"><b>Read-only</b><span>Queries run in a read-only session. Nothing in the database can change, and a DROP or DELETE is refused.</span></div>
     <div class="ns-fact"><b>Ready to reuse</b><span>Every answer shows the exact query that ran. Copy it into your own tools.</span></div>
     <div class="ns-fact"><b>The model</b><span>Qwen2.5-Coder-1.5B + a LoRA trained with reinforcement learning: about 69% right on databases it has never seen.</span></div>
-    <div class="ns-fact"><b>Free CPU</b><span>This demo runs on a shared CPU, so an answer takes a few seconds. The first question also loads the model.</span></div>
+    <div class="ns-fact"><b>Free CPU</b><span>This demo runs on a small shared CPU with the model stored in 8 bits, so an answer takes a few seconds. The first question also loads the model.</span></div>
   </div>
 </div>""", unsafe_allow_html=True)
     st.stop()

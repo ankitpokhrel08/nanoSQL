@@ -93,6 +93,10 @@ The app runs locally on CPU or an Apple GPU (nanoSQL-Coder-1.5B-RL: about 3 s a 
 answer shows the exact query
 that ran, translated to your database's dialect by sqlglot, with a Copy button.
 
+**Public demo.** [`deploy/streamlit/`](deploy/streamlit/) runs the same app on Streamlit Community Cloud (free, 2.7 GB):
+three demo databases plus SQLite upload, no connection URLs, and the model as an 8-bit GGUF run by llama.cpp (1.65 GB,
+no torch). 8-bit costs almost nothing: Spider dev 67.9 → 67.6, User's 100 85 → 84.
+
 Model output is treated as untrusted, so writes are blocked by the database, not by the prompt: a read-only file or
 `READ ONLY` transaction, a guard that allows exactly one SELECT (no `INTO`, `FOR UPDATE`, DML inside CTEs, file or
 sleep functions), a timeout, a row cap and a rollback after every query. Use a SELECT-only database user anyway; the

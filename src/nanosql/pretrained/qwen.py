@@ -25,18 +25,11 @@ import time
 
 import torch
 
+from nanosql.pretrained.prompt import prompt_text  # noqa: F401  (re-exported: qwen.prompt_text)
+
 DEFAULT_MODEL = "Qwen/Qwen2.5-0.5B"
 LORA_TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
 IGNORE = -100
-
-
-def prompt_text(schema: str, question: str, shots: list[dict] = ()) -> str:
-    """Schema once, then optional solved examples, then the open question."""
-    parts = [f"### Schema\n{schema}\n"]
-    for s in shots:
-        parts.append(f"### Question\n{s['question']}\n### SQL\n{s['sql']}\n")
-    parts.append(f"### Question\n{question}\n### SQL\n")
-    return "\n".join(parts)
 
 
 def pick_shots(train_rows: list[dict], k: int = 3, seed: int = 0) -> list[dict]:

@@ -1,0 +1,7 @@
+# Public demo on Streamlit Community Cloud: llama.cpp instead of torch (prebuilt CPU wheel, no compiling)
+--extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+llama-cpp-python==0.3.38
+huggingface_hub
+sqlglot>=25
+streamlit>=1.45
+pandas

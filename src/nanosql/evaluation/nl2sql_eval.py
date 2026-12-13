@@ -21,6 +21,7 @@ from collections import Counter, defaultdict
 import torch
 
 from nanosql.data.nl2sql import format_prompt, normalise_sql
+from nanosql.evaluation import voting
 from nanosql.evaluation.sql_validity import execute
 
 ORDER_BY = re.compile(r"\bORDER\s+BY\s+(.+?)(?:\s+LIMIT\b|$)", re.I | re.S)
@@ -36,19 +37,9 @@ def run_rows(con, sql: str, timeout_s: float = 2.0, max_rows: int = 5000):
 
 
 def vote(con, cands: list[str], run=None) -> str:
-    """Execution voting: run every candidate, drop the ones that error, and return one from the largest group that
-    returns the same rows (M6). Ties go to the earliest candidate (cands[0] is the greedy answer). None run: greedy."""
-    run = run or run_rows  # run(con, sql) -> (ok, rows); the app passes its locked-down runner
-    groups = {}
-    for c in cands:
-        ok, res = run(con, c)
-        if ok:
-            key = tuple(sorted(map(repr, res)))
-            groups.setdefault(key, []).append(c)
-    if not groups:
-        return cands[0]
-    best = max(groups.values(), key=len)  # max keeps the first of equal-sized groups: insertion order = earliest
-    return best[0]
+    """Execution voting (M6, voting.py); run(con, sql) -> (ok, rows), default run_rows. The app passes its
+    locked-down runner."""
+    return voting.vote(con, cands, run or run_rows)
 
 
 def order_key(sql: str) -> str | None:

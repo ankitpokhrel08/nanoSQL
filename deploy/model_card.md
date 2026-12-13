@@ -13,7 +13,7 @@ tags: [text-to-sql, sql, lora, grpo, reinforcement-learning, spider]
 Ask a database a question in plain English, get back SQL that runs. A LoRA adapter for
 [Qwen2.5-Coder-1.5B](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B), the final model of
 [nanoSQL](https://github.com/ankitpokhrel08/nanoSQL), a learning project that built a text-to-SQL model one paper at a
-time. Try it in the [demo Space](https://huggingface.co/spaces/ankitpokhrel/nanoSQL).
+time. A live demo is linked from the [GitHub README](https://github.com/ankitpokhrel08/nanoSQL).
 
 | | |
 |---|---|
@@ -66,6 +66,23 @@ print(tok.decode(out[0, ids["input_ids"].shape[1]:], skip_special_tokens=True).s
 The [nanoSQL repo](https://github.com/ankitpokhrel08/nanoSQL) has the full app: it reads the schema from SQLite,
 Postgres or MySQL, runs every query read-only (writes are refused by the database itself), translates the SQL to the
 database's dialect and can vote.
+
+## 8-bit GGUF (llama.cpp)
+
+`nanoSQL-Coder-1.5B-RL-Q8_0.gguf` is the same model with the LoRA merged in and the weights stored in 8 bits: 1.65 GB
+instead of about 6 GB, no torch needed. The live demo runs it.
+
+| one answer | Spider dev | 100 shop questions | 22 simple |
+|---|---|---|---|
+| full model (adapter) | 67.9 | 85 | 95.5 |
+| 8-bit GGUF | 67.6 | 84 | 95.5 |
+
+```python
+from llama_cpp import Llama  # pip install llama-cpp-python
+llm = Llama.from_pretrained("ankitpokhrel/nanoSQL-Coder-1.5B-RL", "nanoSQL-Coder-1.5B-RL-Q8_0.gguf", n_ctx=8192)
+out = llm.create_completion(prompt, max_tokens=128, temperature=0, stop=["\n"])  # prompt as above
+print(out["choices"][0]["text"].strip())
+```
 
 ## Limits
 
