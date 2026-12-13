@@ -54,20 +54,20 @@ def sketchy(artist, wobble=1.0):
 
 
 class Page:
-    def __init__(self):
-        self.fig = plt.figure(figsize=(W / 100, H / 100), dpi=DPI, facecolor=BG)
+    def __init__(self, w=W, h=H):
+        self.fig = plt.figure(figsize=(w / 100, h / 100), dpi=DPI, facecolor=BG)
         ax = self.ax = self.fig.add_axes([0, 0, 1, 1])
-        ax.set_xlim(0, W)
-        ax.set_ylim(H, 0)
+        ax.set_xlim(0, w)
+        ax.set_ylim(h, 0)
         ax.axis("off")
-        for x in range(0, W, 32):
-            ax.plot([x, x], [0, H], color=GRID, lw=0.7, zorder=0)
-        for y in range(0, H, 32):
-            ax.plot([0, W], [y, y], color=GRID, lw=0.7, zorder=0)
-        ax.plot([150, 150], [0, H], color=MARGIN, lw=1.6, zorder=0)
+        for x in range(0, w, 32):
+            ax.plot([x, x], [0, h], color=GRID, lw=0.7, zorder=0)
+        for y in range(0, h, 32):
+            ax.plot([0, w], [y, y], color=GRID, lw=0.7, zorder=0)
+        ax.plot([150, 150], [0, h], color=MARGIN, lw=1.6, zorder=0)
 
     def text(self, x, y, s, px, color=INK, bold=False, ha="left", va="center", rot=0, **kw):
-        self.ax.text(x, y, s, fontsize=pt(px), family=HAND, color=color, weight="bold" if bold else "normal",
+        self.ax.text(x, y, s, fontsize=pt(px), family=kw.pop("family", HAND), color=color, weight="bold" if bold else "normal",
                      ha=ha, va=va, rotation=rot, linespacing=1.05, zorder=6, **kw)
 
     def bar(self, x, y, w, h, color, alpha=0.85, dashed=False):
@@ -539,7 +539,49 @@ def rl_gain():
     p.save("m7_rl")
 
 
+def thumbnail():
+    """Cover image: the project as a pipeline, one box per milestone."""
+    stages = [("GPT from\nscratch", "11M · M1-M3"), ("+ English\npretraining", "27M · M4"),
+              ("Qwen\n+ LoRA", "0.5B · M3.5"), ("146\ndatabases", "Spider · M5"),
+              ("Code model\n+ voting", "1.5B · M6"), ("Reinforcement\nlearning", "GRPO · M7")]
+    p = Page(1600, 840)
+    p.text(190, 118, "nanoSQL", 84, bold=True)
+    p.highlight(336, 132, 180, 40)
+    p.text(194, 196, "plain English in, SQL out: a language model built one paper at a time", 26, color=SOFT)
+    x0, y0, bw, bh, gap = 196, 330, 192, 150, 34
+    for i, (name, sub) in enumerate(stages):
+        x = x0 + i * (bw + gap)
+        tint = PENCIL if i < 2 else BLUE
+        p.ax.add_patch(sketchy(Rectangle((x, y0), bw, bh, facecolor=tint, alpha=0.18 if i < 5 else 0.35,
+                                         edgecolor="none", zorder=3), 0.6))
+        p.ax.add_patch(sketchy(Rectangle((x, y0), bw, bh, fill=False, edgecolor=INK, lw=2.2 if i == 5 else 1.6,
+                                         zorder=4)))
+        p.text(x + bw / 2, y0 + 62, name, 25, bold=True, ha="center")
+        p.text(x + bw / 2, y0 + 124, sub, 18, color=SOFT, ha="center")
+        if i:
+            a = p.ax.annotate("", xy=(x - 3, y0 + bh / 2), xytext=(x - gap + 3, y0 + bh / 2),
+                              arrowprops=dict(arrowstyle="-|>", color=INK, lw=2, mutation_scale=16, shrinkA=0,
+                                              shrinkB=0), zorder=5)
+            sketchy(a.arrow_patch, 0.5)
+    # brackets: what was built vs what was borrowed
+    for (a, b, label) in [(0, 1, "built from scratch: to learn"), (2, 5, "pretrained + fine-tuned: to scale")]:
+        xa, xb, yb = x0 + a * (bw + gap), x0 + b * (bw + gap) + bw, y0 + bh + 34
+        p.ax.plot([xa, xa, xb, xb], [yb - 12, yb, yb, yb - 12], color=SOFT, lw=1.6, zorder=4)
+        p.text((xa + xb) / 2, yb + 30, label, 21, color=SOFT, ha="center")
+    xl = x0 + 5 * (bw + gap) + bw / 2
+    p.circle(xl + 4, y0 + bh / 2, bw + 34, bh + 30, angle=-3)
+    p.note(1090, 268, "69% right on databases it never saw", px=24, frm=(1450, 278), to=(xl + 40, y0 - 18), rad=-0.3)
+    yq = 748
+    p.text(196, yq, "how many sales were paid with esewa?", 24)
+    a = p.ax.annotate("", xy=(686, yq + 2), xytext=(624, yq + 2), zorder=5,
+                      arrowprops=dict(arrowstyle="-|>", color=INK, lw=2, mutation_scale=16, shrinkA=0, shrinkB=0))
+    sketchy(a.arrow_patch, 0.5)
+    p.text(702, yq, "SELECT COUNT(*) FROM sale WHERE payment = 'esewa'", 20, color=BLUE, family="monospace")
+    p.save("0_thumbnail")
+
+
 def main():
+    thumbnail()
     rl_gain()
     coder_voting()
     learning_sql()
