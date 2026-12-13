@@ -21,7 +21,7 @@ import streamlit.components.v1 as components
 from nanosql.app.db import open_db
 from nanosql.paths import ARTIFACTS, RUNS_DIR
 
-ADAPTER = os.environ.get("NANOSQL_ADAPTER", str(RUNS_DIR / "anyschema" / "coder15_B" / "adapter"))
+ADAPTER = os.environ.get("NANOSQL_ADAPTER", str(RUNS_DIR / "anyschema" / "coder15_rl" / "adapter"))
 UPLOADS = ARTIFACTS / "app" / "uploads"
 VOTES = 8
 REFUSED = ("only SELECT", "not allowed", "exactly one statement", "function not allowed", "not authorized")

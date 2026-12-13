@@ -1,7 +1,7 @@
 """Ask a SQLite, Postgres or MySQL database a question in English, locally (M6). The model writes SQL; the app
 translates it to the database's dialect and runs it read-only (see src/nanosql/app/db.py for the safety layers).
 
-    python scripts/askdb.py --db path/to/my.sqlite --adapter artifacts/runs/anyschema/coder15_B/adapter   # interactive
+    python scripts/askdb.py --db path/to/my.sqlite --adapter artifacts/runs/anyschema/coder15_rl/adapter   # interactive
     python scripts/askdb.py --db postgresql://readonly_user:pw@localhost/mydb --adapter ...
     python scripts/askdb.py --db my.sqlite --adapter ... -q "how many orders were placed in 2024?"
     python scripts/askdb.py --db my.sqlite --adapter ... --vote 8      # slower, more accurate (execution voting)

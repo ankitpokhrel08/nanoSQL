@@ -2,7 +2,7 @@
 
     python scripts/article_charts.py          # -> artifacts/article/{1_the_climb,2_what_each_idea_bought,3_harder_questions,
                                               #    m1_learning_sql, m15_in_context, m2_llama, m3_shapes, m4_english, m5_any_database,
-#    m6_coder_voting}.png
+#    m6_coder_voting, m7_rl}.png
 
 Font: Kalam (Google Fonts, OFL) in artifacts/article/fonts/. Numbers come from the milestone reports; the RL row
 (M7) reads artifacts/runs/anyschema/coder15_rl/eval.json and shows "running" until that file exists.
@@ -36,8 +36,9 @@ def rl_result():
     if not f.exists():
         return None
     d = json.loads(f.read_text())
-    return {"spider": 100 * d["spider_dev"]["exec_acc"], "human": 100 * d["test_human"]["exec_acc"],
-            "levels": {int(k): 100 * v["exec_acc"] for k, v in d["spider_dev"]["by_level"].items()}}
+    pct = lambda x: round(100 * x, 1)  # noqa: E731
+    return {"spider": pct(d["spider_dev"]["exec_acc"]), "human": pct(d["test_human"]["exec_acc"]),
+            "levels": {int(k): pct(v["exec_acc"]) for k, v in d["spider_dev"]["by_level"].items()}}
 
 
 # ---------------------------------------------------------------------------
@@ -230,7 +231,7 @@ def harder_questions(rl):
            rad=0.15)
     p.circle(x0 + scale * 0.80 + 40, y0 + rh + 28, 92, 50)
     p.note(1300, y0 + rh - 50, "4 out of 5 right\non grouping", to=(x0 + scale * 0.8 + 72, y0 + rh + 6), rad=0.3)
-    p.text(190, 952, "same training data for both models · Spider dev, 1,034 questions", 19, color=SOFT)
+    p.text(190, 952, ("same training data for all three · " if rl else "same training data for both models · ") + "Spider dev, 1,034 questions", 19, color=SOFT)
     p.save("3_harder_questions")
 
 
@@ -503,7 +504,43 @@ def coder_voting():
     p.save("m6_coder_voting")
 
 
+def rl_gain():
+    rows = [("Spider test, one answer", "2,147 untouched questions", 64.6, 69.0),
+            ("Spider test, best of 9", "same questions, with voting", 69.6, 70.9),
+            ("Spider dev, one answer", "1,034 questions, 20 new databases", 64.1, 67.9),
+            ("My 100 questions", "the shop database it was trained on", 90, 85)]
+    p = Page()
+    p.title("Rewarding the right rows", "Qwen Coder 1.5B, before and after reinforcement learning (GRPO)")
+    x0, scale, y0, rh = 690, 520, 320, 112
+    p.legend(x0, 250, [("before RL", PENCIL, False), ("after RL", BLUE, False)])
+    for i, (name, sub, a, b) in enumerate(rows):
+        y = y0 + i * rh + (24 if i == 3 else 0)
+        if i == 3:
+            p.ax.plot([190, 1550], [y - 52, y - 52], color=SOFT, lw=1.2, linestyle=(0, (4, 4)), zorder=2)
+        p.text(190, y + 4, name, 26, bold=True)
+        p.text(190, y + 36, sub, 18, color=SOFT)
+        p.bar(x0, y - 16, scale * a / 100, 28, PENCIL)
+        p.text(x0 + scale * a / 100 + 12, y - 2, f"{a:g}%", 21)
+        p.bar(x0, y + 18, scale * b / 100, 28, BLUE)
+        p.text(x0 + scale * b / 100 + 12, y + 32, f"{b:.1f}%", 23, bold=True)
+    p.circle(x0 + scale * 0.69 + 44, y0 + 36, 92, 40)
+    p.note(1300, y0 - 10, "+4.4 on questions\nI never touched", px=21,
+           frm=(1292, y0 - 2), to=(x0 + scale * 0.69 + 104, y0 + 26), rad=-0.2)
+    p.note(1300, y0 + rh + 30, "one answer after RL is\nalmost as good as 9\nanswers before it", px=20,
+           frm=(1292, y0 + rh + 20), to=(x0 + scale * 0.696 + 86, y0 + rh - 2), rad=0.2)
+    p.note(1300, y0 + 3 * rh + 50, "the cost: -5 on the\none database it\nwas trained on", px=20,
+           frm=(1292, y0 + 3 * rh + 46), to=(x0 + scale * 0.85 + 76, y0 + 3 * rh + 56), rad=0)
+
+    # how GRPO works
+    p.ax.add_patch(sketchy(Rectangle((190, 838), 1360, 86, facecolor="#FFFFFF", edgecolor=INK, lw=1.6, zorder=5)))
+    p.text(212, 866, "how it learns", 22, bold=True)
+    p.text(212, 900, "write 8 answers per question, run them, reward the ones that return the right rows, nudge towards them",
+           19, color=SOFT)
+    p.save("m7_rl")
+
+
 def main():
+    rl_gain()
     coder_voting()
     learning_sql()
     in_context()
