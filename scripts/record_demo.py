@@ -180,8 +180,12 @@ def add_intro(video, fade: float = 0.5):
                         "-i", str(plain), "-filter_complex",
                         f"[0]fps={FPS},format=yuv420p,setsar=1,settb=AVTB[a];"
                         f"[1]fps={FPS},format=yuv420p,setsar=1,settb=AVTB[b];"
-                        f"[a][b]xfade=transition=fade:duration={fade}:offset={seconds - fade}",
-                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "22", "-r", str(FPS), str(video)], check=True)
+                        f"[a][b]xfade=transition=fade:duration={fade}:offset={seconds - fade},fps=30[v]",
+                        # LinkedIn-ready: 30 fps constant, sharp text, a silent AAC track, playable while loading
+                        "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+                        "-map", "[v]", "-map", "2:a", "-shortest",
+                        "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-crf", "16",
+                        "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(video)], check=True)
     except subprocess.CalledProcessError:
         shutil.move(plain, video)
         raise
