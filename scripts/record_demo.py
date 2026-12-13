@@ -116,6 +116,44 @@ def subtitle(frame: Image.Image, text: str) -> Image.Image:
     return frame
 
 
+def intro_card(width: int, height: int) -> Image.Image:
+    """Title card for the video: "Introducing nanoSQL" on the app's white, in the caption handwriting."""
+    s = width / 1600
+    img = Image.new("RGB", (width, height), "#FFFFFF")
+    d = ImageDraw.Draw(img)
+    small = ImageFont.truetype(str(FONT).replace("Bold", "Regular"), int(46 * s))
+    big = ImageFont.truetype(str(FONT), int(170 * s))
+    cx, cy = width / 2, height / 2
+    d.text((cx, cy - 150 * s), "Introducing", font=small, fill="#5B6270", anchor="mm")
+    nano_w, sql_w = d.textlength("nano", font=big), d.textlength("SQL", font=big)
+    x0 = cx - (nano_w + sql_w) / 2
+    d.text((x0, cy), "nano", font=big, fill="#14161A", anchor="lm")
+    d.text((x0 + nano_w, cy), "SQL", font=big, fill="#0B6E66", anchor="lm")
+    d.text((cx, cy + 150 * s), "ask your database in plain English", font=small, fill="#5B6270", anchor="mm")
+    return img
+
+
+def add_intro(video, seconds: float = 3.0, fade: float = 0.6):
+    """Prepend the title card to the video, fading into the demo."""
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=width,height", "-of", "csv=p=0", str(video)], capture_output=True, text=True)
+    width, height = map(int, probe.stdout.strip().split(","))
+    card = WORK / "intro.png"
+    intro_card(width, height).save(card)
+    plain = video.with_name(video.stem + "_plain.mp4")
+    shutil.move(video, plain)
+    try:
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-framerate", str(FPS), "-t", str(seconds),
+                    "-i", str(card), "-i", str(plain), "-filter_complex",
+                    f"[0]fps={FPS},format=yuv420p,setsar=1,settb=AVTB[a];[1]fps={FPS},format=yuv420p,setsar=1,settb=AVTB[b];"
+                    f"[a][b]xfade=transition=fade:duration={fade}:offset={seconds - fade}",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "22", "-r", str(FPS), str(video)], check=True)
+    except subprocess.CalledProcessError:
+        shutil.move(plain, video)
+        raise
+    plain.unlink()
+
+
 def render(frames, captions):
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
@@ -135,6 +173,7 @@ def render(frames, captions):
                     "-vf", "scale=1600:-2", str(VIDEO)], check=True)
     gif_vf = "fps=8,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer"
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *seq, "-vf", gif_vf, str(OUT / "demo.gif")], check=True)
+    add_intro(VIDEO)  # the video gets a title card; the README GIF starts straight in the app
     for f in (VIDEO, OUT / "demo.gif"):
         print(f"wrote {f}: {f.stat().st_size / 1e6:.1f} MB")
 
